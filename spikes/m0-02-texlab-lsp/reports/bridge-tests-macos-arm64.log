@@ -1,0 +1,29 @@
+test docs::tests::utf16_offsets_and_incremental_edits ... ok
+test framing::tests::rejects_missing_length ... ok
+test framing::tests::roundtrip_counts_bytes_not_chars ... ok
+test policy::tests::confinement ... ok
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+PROBE eof completion fixed by bridge; LocationLink normalized to Location
+PROBE completion ok: macro, citation keys, labels across files
+test completion_offers_user_macro_citation_and_label ... ok
+test bridge_fixes_eof_completion_and_normalizes_links ... ok
+PROBE only-chapter-open: macro from main.tex=true citation from refs.bib=true
+test completion_with_only_a_chapter_open ... ok
+PROBE diagnostics clamped to client document: 2 diagnostic(s), events=["clamped 2 diagnostic position(s) to the end of file://<tmp>/project/chapters/intro.tex", "clamped 2 diagnostic position(s) to the end of file://<tmp>/project/chapters/intro.tex", "clamped 2 diagnostic position(s) to the end of file://<tmp>/project/chapters/intro.tex"]
+test diagnostics_stay_inside_the_client_document ... ok
+PROBE hover/definition/references/documentSymbol ok
+test hover_definition_references_and_symbols ... ok
+PROBE policy ok: executeCommand/build/forwardSearch/formatting denied; external didOpen/hover denied
+test policy_denies_dangerous_methods_and_external_uris ... ok
+PROBE restart ok: generation 1 -> 2, unsaved buffer replayed
+test restart_replays_unsaved_buffers ... ok
+PROBE external absolute label visible in completion: true
+PROBE external relative label visible in completion: true
+PROBE external macro visible in completion: true
+PROBE definition results after bridge filter: abs=[] rel=[]
+PROBE bridge filter events: ["filtered diagnostics for external file://<tmp>/outside/relsecret.tex", "filtered diagnostics for external file://<tmp>/outside/secret.tex", "filtered diagnostics for external file://<tmp>/outside/relsecret.tex", "filtered diagnostics for external file://<tmp>/outside/secret.tex", "filtered diagnostics for external file://<tmp>/outside/relsecret.tex", "filtered diagnostics for external file://<tmp>/outside/secret.tex", "filtered 1 external location(s) from textDocument/definition", "filtered 1 external location(s) from textDocument/definition"]
+test external_include_probe ... ok
+PROBE spawned tools under restricted settings: ["tectonic --version"]
+test texlab_spawns_no_external_tools ... ok
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.78s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s

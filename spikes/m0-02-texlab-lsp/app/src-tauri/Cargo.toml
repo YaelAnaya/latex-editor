@@ -1,0 +1,19 @@
+[package]
+name = "spike-m0-02"
+version = "0.0.0"
+description = "M0-02 spike app: lsp-client over IPC to the TexLab bridge (throwaway)"
+edition = "2021"
+publish = false
+
+[lib]
+name = "spike_m0_02_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+lsp-bridge = { path = "../../bridge" }
+serde = { version = "1", features = ["derive"] }
+tauri = { version = "2", features = [] }
+tokio = { version = "1", features = ["sync"] }
