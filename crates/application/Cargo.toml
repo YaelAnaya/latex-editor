@@ -1,0 +1,15 @@
+[package]
+name = "application"
+description = "Application services and ports. Depends on the domain only."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+domain.workspace = true
+serde.workspace = true
+
+[lints]
+workspace = true

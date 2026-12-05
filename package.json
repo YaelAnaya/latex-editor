@@ -1,0 +1,21 @@
+{
+  "name": "latex-editor",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.6.0",
+  "description": "Local-first desktop LaTeX editor (Tauri 2 + React + Rust).",
+  "license": "Apache-2.0",
+  "scripts": {
+    "dev": "pnpm --filter app dev",
+    "build": "pnpm --filter app build",
+    "lint": "biome check .",
+    "format": "biome check --write .",
+    "typecheck": "pnpm --filter app typecheck",
+    "test": "pnpm --filter app test",
+    "tauri": "tauri"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.8",
+    "@tauri-apps/cli": "2.13.0"
+  }
+}

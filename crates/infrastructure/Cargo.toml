@@ -1,0 +1,14 @@
+[package]
+name = "infrastructure"
+description = "Adapters implementing application ports (filesystem, SQLite, processes)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+application.workspace = true
+
+[lints]
+workspace = true
