@@ -4,6 +4,7 @@ import type { Args, Command, Result } from "./commands";
 import type { AppError } from "./generated/AppError";
 import type { Capabilities } from "./generated/Capabilities";
 import type { EventEnvelope } from "./generated/EventEnvelope";
+import type { FileEntry } from "./generated/FileEntry";
 import type { ProjectSummary } from "./generated/ProjectSummary";
 import type { Settings } from "./generated/Settings";
 import type { ToolchainReport } from "./generated/ToolchainReport";
@@ -83,7 +84,77 @@ export function defaultHandlers(): Handlers {
     };
   };
   const notFound = (): AppError => ({ code: "NOT_FOUND", messageKey: "error.folderNotFound", retryable: false });
+
+  // A small in-memory Project tree for the Explorer (paths → "file" | "dir" | "symlink").
+  const tree = new Map<string, FileEntry["kind"]>([
+    ["main.tex", "file"],
+    ["refs.bib", "file"],
+    ["capítulos", "dir"],
+    ["capítulos/intro.tex", "file"],
+    ["capítulos/método.tex", "file"],
+    ["figuras", "dir"],
+    ["figuras/diagrama.png", "file"],
+    ["enlace", "symlink"],
+  ]);
+  const fsErr = (code: AppError["code"], messageKey: string): AppError => ({ code, messageKey, retryable: false });
+  const checkPath = (p: string) => {
+    if (!p || p.startsWith("/") || p.split("/").some((c) => c === ".." || c === "" || c === ".git")) {
+      throw fsErr("PATH_DENIED", "error.pathDenied");
+    }
+  };
+  const needOpen = (projectId: string) => {
+    if (open !== projectId) throw fsErr("PROJECT_BUSY", "error.projectNotOpen");
+  };
+  const under = (p: string) => [...tree.keys()].filter((k) => k === p || k.startsWith(`${p}/`));
+  const parentOf = (p: string) => (p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : "");
   return {
+    fs_list: ({ input }) => {
+      needOpen(input.projectId);
+      if (input.path && tree.get(input.path) !== "dir") throw fsErr("PATH_DENIED", "error.pathDenied");
+      const kids = [...tree.entries()].filter(([k]) => parentOf(k) === input.path);
+      return kids
+        .map(([path, kind]) => ({ name: path.slice(path.lastIndexOf("/") + 1), path, kind }))
+        .sort((a, b) => Number(a.kind !== "dir") - Number(b.kind !== "dir") || a.name.localeCompare(b.name));
+    },
+    fs_create: ({ input }) => {
+      needOpen(input.projectId);
+      checkPath(input.path);
+      if (tree.has(input.path)) throw fsErr("CONFLICT", "error.alreadyExists");
+      tree.set(input.path, input.kind);
+      return { name: input.path.slice(input.path.lastIndexOf("/") + 1), path: input.path, kind: input.kind };
+    },
+    fs_rename: ({ input }) => {
+      needOpen(input.projectId);
+      checkPath(input.from);
+      checkPath(input.to);
+      if (tree.get(input.from) === "symlink") throw fsErr("PATH_DENIED", "error.pathDenied");
+      if (tree.has(input.to)) throw fsErr("CONFLICT", "error.alreadyExists");
+      for (const k of under(input.from)) {
+        const kind = tree.get(k);
+        tree.delete(k);
+        if (kind) tree.set(input.to + k.slice(input.from.length), kind);
+      }
+      return null;
+    },
+    fs_delete_preview: ({ input }) => {
+      needOpen(input.projectId);
+      checkPath(input.path);
+      if (tree.get(input.path) === "symlink") throw fsErr("PATH_DENIED", "error.pathDenied");
+      const paths = under(input.path).sort();
+      if (paths.length === 0) throw fsErr("NOT_FOUND", "error.notFound");
+      return { paths, total: paths.length };
+    },
+    fs_delete: ({ input }) => {
+      needOpen(input.projectId);
+      const paths = under(input.path);
+      if (paths.length !== input.expectedEntries) throw fsErr("CONFLICT", "error.contentsChanged");
+      for (const k of paths) tree.delete(k);
+      return paths.length;
+    },
+    fs_reveal: ({ input }) => {
+      needOpen(input.projectId);
+      return null;
+    },
     project_list: () => [...projects.values()].map(({ main: _m, candidates: _c, ...s }) => s).reverse(),
     project_open_dialog: () => {
       const p: MockProject = {

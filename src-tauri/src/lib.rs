@@ -3,6 +3,7 @@
 
 mod dto;
 mod errors;
+mod files_cmds;
 mod workspace_cmds;
 
 use application::app_info::app_info as describe;
@@ -212,6 +213,7 @@ pub fn run() {
             }
         }))
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             let data = app.path().app_data_dir()?;
             let cache = app.path().app_cache_dir()?;
@@ -260,7 +262,13 @@ pub fn run() {
             workspace_cmds::project_create_dialog,
             workspace_cmds::project_locate_dialog,
             workspace_cmds::project_set_main_document,
-            workspace_cmds::project_close
+            workspace_cmds::project_close,
+            files_cmds::fs_list,
+            files_cmds::fs_create,
+            files_cmds::fs_rename,
+            files_cmds::fs_delete_preview,
+            files_cmds::fs_delete,
+            files_cmds::fs_reveal
         ])
         .run(tauri::generate_context!())
         .expect("error while running the application");
