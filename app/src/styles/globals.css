@@ -1,0 +1,121 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+/*
+ * Design tokens (docs/UX_UI_DESIGN_BRIEF.md §3). Features use the semantic
+ * utilities (bg-background, text-muted-foreground, border-border…), never raw colors.
+ * Theme: <html data-theme="light|dark">, resolved from the setting or the OS.
+ */
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+:root {
+  --background: #ffffff;
+  --surface: #fafafa;
+  --muted: #f4f4f5;
+  --border: #e4e4e7;
+  --foreground: #18181b;
+  --muted-foreground: #52525b;
+  --primary: #2563eb;
+  --primary-foreground: #ffffff;
+  --error: #b91c1c;
+  --warning: #92400e;
+  --success: #166534;
+  --ring: #2563eb;
+  /* shadcn/ui aliases mapped onto the brief's tokens. */
+  --card: var(--surface);
+  --card-foreground: var(--foreground);
+  --popover: var(--background);
+  --popover-foreground: var(--foreground);
+  --secondary: var(--muted);
+  --secondary-foreground: var(--foreground);
+  --accent: var(--muted);
+  --accent-foreground: var(--foreground);
+  --destructive: var(--error);
+  --input: var(--border);
+  --radius: 6px;
+  --font-ui: system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-code: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  --editor-font-size: 14px;
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  --background: #18181b;
+  --surface: #202024;
+  --muted: #27272a;
+  --border: #3f3f46;
+  --foreground: #fafafa;
+  --muted-foreground: #a1a1aa;
+  --primary: #93c5fd;
+  --primary-foreground: #172554;
+  --error: #fca5a5;
+  --warning: #fcd34d;
+  --success: #86efac;
+  --ring: #93c5fd;
+  color-scheme: dark;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-surface: var(--surface);
+  --color-muted: var(--muted);
+  --color-border: var(--border);
+  --color-foreground: var(--foreground);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-error: var(--error);
+  --color-warning: var(--warning);
+  --color-success: var(--success);
+  --color-ring: var(--ring);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-input: var(--input);
+  --radius-sm: 4px;
+  --radius-md: var(--radius);
+  --radius-lg: 8px;
+  --font-sans: var(--font-ui);
+  --font-mono: var(--font-code);
+  /* Type scale: 12 secondary, 13 base, 14 section heading, 22 welcome. */
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text-base: 14px;
+  --text-2xl: 22px;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring;
+  }
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+  body {
+    @apply bg-background text-foreground font-sans text-sm antialiased;
+    margin: 0;
+  }
+  /* 2 px visible focus ring on every interactive element (brief §3). */
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 1px;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      /* biome-ignore lint/complexity/noImportantStyles: reduced motion must override component transitions. */
+      animation-duration: 0.01ms !important;
+      /* biome-ignore lint/complexity/noImportantStyles: same as above. */
+      transition-duration: 0.01ms !important;
+    }
+  }
+}

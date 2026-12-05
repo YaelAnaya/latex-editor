@@ -1,25 +1,35 @@
 {
   "$schema": "https://biomejs.dev/schemas/2.6.8/schema.json",
-  "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
+  "vcs": {
+    "enabled": true,
+    "clientKind": "git",
+    "useIgnoreFile": true
+  },
   "files": {
     "includes": ["**", "!spikes", "!**/dist", "!**/target", "!src-tauri/gen", "!**/*.md"]
   },
-  "formatter": { "indentStyle": "space", "indentWidth": 2, "lineWidth": 120 },
+  "formatter": {
+    "indentStyle": "space",
+    "indentWidth": 2,
+    "lineWidth": 120
+  },
   "linter": {
     "rules": {
       "preset": "recommended",
-      "suspicious": { "noExplicitAny": "error" },
+      "suspicious": {
+        "noExplicitAny": "error"
+      },
       "style": {
         "noRestrictedImports": {
           "level": "error",
           "options": {
             "paths": {
-              "@tauri-apps/api": "Import backend access from shared/ipc, never @tauri-apps/api directly (TRD §2)."
+              "@tauri-apps/api": "Import backend access from shared/ipc, never @tauri-apps/api directly (TRD \u00a72)."
             },
             "patterns": [
               {
                 "group": ["@tauri-apps/api/*"],
-                "message": "Import backend access from shared/ipc, never @tauri-apps/api directly (TRD §2)."
+                "message": "Import backend access from shared/ipc, never @tauri-apps/api directly (TRD \u00a72)."
               }
             ]
           }
@@ -30,7 +40,28 @@
   "overrides": [
     {
       "includes": ["app/src/shared/ipc/**"],
-      "linter": { "rules": { "style": { "noRestrictedImports": "off" } } }
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": "off"
+          }
+        }
+      }
+    },
+    {
+      "includes": ["app/src/shared/ui/**"],
+      "linter": {
+        "rules": {
+          "suspicious": {
+            "noArrayIndexKey": "off"
+          }
+        }
+      }
     }
-  ]
+  ],
+  "css": {
+    "parser": {
+      "tailwindDirectives": true
+    }
+  }
 }
