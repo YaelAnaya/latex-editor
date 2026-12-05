@@ -12,6 +12,7 @@ import {
   RefreshCw,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEditor } from "@/features/editor/editorStore";
 import { dirtyUnder, useBuffers } from "@/shared/buffers/buffersStore";
 import { useErrorText, useT } from "@/shared/i18n/i18n";
 import { type AppError, type FileEntry, IpcError, ipc, toAppError } from "@/shared/ipc";
@@ -130,6 +131,7 @@ export function Explorer() {
       case "Enter":
       case " ":
         if (entry.kind === "dir") void ex.toggle(entry.path);
+        else if (entry.kind === "file") void useEditor.getState().open(entry.path);
         break;
       case "F2":
         if (entry.kind !== "symlink") setDialog({ kind: "rename", entry });
@@ -218,6 +220,7 @@ export function Explorer() {
               onClick={() => {
                 ex.select(entry.path);
                 if (entry.kind === "dir") void ex.toggle(entry.path);
+                else if (entry.kind === "file") void useEditor.getState().open(entry.path);
               }}
               onKeyDown={(e) => onKeyDown(e, row, index)}
               className={cn(

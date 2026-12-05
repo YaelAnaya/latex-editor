@@ -13,7 +13,7 @@ describe("workspace shell", () => {
     expect(screen.getByRole("toolbar", { name: "Workspace toolbar" })).toBeInTheDocument();
     expect(screen.getByRole("navigation", { name: "Views" })).toBeInTheDocument();
     expect(screen.getByRole("main")).toBeInTheDocument();
-    expect(screen.getByRole("contentinfo")).toHaveTextContent("UTF-8");
+    expect(screen.getByRole("contentinfo")).toHaveTextContent("Build:");
     for (const b of screen.getAllByRole("button")) {
       expect(b).toHaveAccessibleName();
     }

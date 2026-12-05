@@ -2,6 +2,7 @@
 //! parse the same JSON with the frontend validators. Written next to the generated types.
 
 use crate::COMMANDS;
+use crate::documents::{ConvertUtf8Input, DocumentSnapshot, Eol, ReadOnlyReason};
 use crate::error::{AppError, DetailValue, ErrorCode};
 use crate::event::{EventEnvelope, LogChunk, LogStream};
 use crate::files::{
@@ -108,6 +109,10 @@ fn round_trips_and_writes_fixtures() {
             FileEntry { name: "link".into(), path: "link".into(), kind: FileKind::Symlink },
         ],
         "deletePreview": DeletePreview { paths: vec!["capítulos".into(), "capítulos/intro.tex".into()], total: 2 },
+        "documentSnapshots": [
+            DocumentSnapshot { path: "main.tex".into(), text: "\\documentclass{article}\r\n".into(), disk_hash: "ab".repeat(32), eol: Eol::Crlf, bom: true, encoding: "UTF-8".into(), read_only: None },
+            DocumentSnapshot { path: "old.tex".into(), text: "Canción\n".into(), disk_hash: "cd".repeat(32), eol: Eol::Lf, bom: false, encoding: "windows-1252".into(), read_only: Some(ReadOnlyReason::NonUtf8) },
+        ],
         "createProjectInput": CreateProjectInput { title: "Mi tesis".into(), language: TemplateLanguage::Es, bibliography: true, git: false },
         "projectSetTrust": ProjectSetTrust { project_id: "4b0c4c1e-8f4e-4d38-9d43-1f7a1a2b3c4d".into(), change: TrustChange::EnableRestrictedShellEscape, confirmed: true },
     });
@@ -180,6 +185,12 @@ fn command_inputs_have_no_process_fields() {
             project_id: "p".into(),
             path: "a".into(),
             expected_entries: 1,
+        })
+        .unwrap(),
+        serde_json::to_value(ConvertUtf8Input {
+            project_id: "p".into(),
+            path: "a".into(),
+            expected_disk_hash: "h".into(),
         })
         .unwrap(),
     ];

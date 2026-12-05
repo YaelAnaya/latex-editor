@@ -52,6 +52,9 @@ export const ipc = {
   fsDelete: (projectId: string, path: string, expectedEntries: number) =>
     call("fs_delete", { input: { projectId, path, expectedEntries } }),
   fsReveal: (projectId: string, path: string) => call("fs_reveal", { input: { projectId, path } }),
+  fsReadText: (projectId: string, path: string) => call("fs_read_text", { input: { projectId, path } }),
+  fsConvertUtf8: (projectId: string, path: string, expectedDiskHash: string) =>
+    call("fs_convert_utf8", { input: { projectId, path, expectedDiskHash } }),
 };
 
 /** Forwards CSP violations to the backend log. */
@@ -72,6 +75,7 @@ export type { AppError } from "./generated/AppError";
 export type { Capabilities } from "./generated/Capabilities";
 export type { CreateProjectInput } from "./generated/CreateProjectInput";
 export type { DeletePreview } from "./generated/DeletePreview";
+export type { DocumentSnapshot } from "./generated/DocumentSnapshot";
 export type { ErrorCode } from "./generated/ErrorCode";
 export type { FileEntry } from "./generated/FileEntry";
 export type { FileKind } from "./generated/FileKind";

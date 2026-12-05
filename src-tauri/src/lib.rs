@@ -268,7 +268,9 @@ pub fn run() {
             files_cmds::fs_rename,
             files_cmds::fs_delete_preview,
             files_cmds::fs_delete,
-            files_cmds::fs_reveal
+            files_cmds::fs_reveal,
+            files_cmds::fs_read_text,
+            files_cmds::fs_convert_utf8
         ])
         .run(tauri::generate_context!())
         .expect("error while running the application");

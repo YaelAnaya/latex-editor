@@ -3,10 +3,12 @@
 //! command requires the Project to be the open Workspace.
 
 use crate::AppState;
+use contract::documents as cd;
 use contract::error::{AppError, DetailValue, ErrorCode};
 use contract::files as cf;
 use domain::ids::ProjectId;
 use domain::paths::PathError;
+use infrastructure::documents::{self as docs, DocError, Snapshot};
 use infrastructure::project_fs::{FsError, Kind, ProjectFs};
 use tauri::{AppHandle, State};
 use tauri_plugin_opener::OpenerExt;
@@ -180,4 +182,60 @@ pub fn fs_reveal(
     app.opener()
         .reveal_item_in_dir(target)
         .map_err(|_| AppError::new(ErrorCode::IoError, "error.io"))
+}
+
+fn doc_error(e: DocError) -> AppError {
+    match e {
+        DocError::Fs(f) => fs_error(f),
+        DocError::Binary => AppError::new(ErrorCode::EncodingUnsupported, "error.binaryFile"),
+        DocError::TooLarge => AppError::new(ErrorCode::LimitExceeded, "error.fileTooLarge").detail(
+            "maxBytes",
+            DetailValue::Number(domain::document::MAX_TEXT_BYTES as f64),
+        ),
+        DocError::Changed => AppError::new(ErrorCode::Conflict, "error.fileChanged"),
+        DocError::AlreadyUtf8 => AppError::new(ErrorCode::InvalidArgument, "error.alreadyUtf8"),
+    }
+}
+
+fn snapshot(s: Snapshot) -> cd::DocumentSnapshot {
+    cd::DocumentSnapshot {
+        read_only: (!s.utf8).then_some(cd::ReadOnlyReason::NonUtf8),
+        eol: match s.eol {
+            domain::document::Eol::Lf => cd::Eol::Lf,
+            domain::document::Eol::Crlf => cd::Eol::Crlf,
+            domain::document::Eol::Mixed => cd::Eol::Mixed,
+        },
+        path: s.path,
+        text: s.text,
+        disk_hash: s.disk_hash,
+        bom: s.bom,
+        encoding: s.encoding.into(),
+    }
+}
+
+/// Opens a text file for the editor: UTF-8 with BOM/EOL/hash; binaries refused;
+/// other encodings decoded read-only (TRD §3).
+#[tauri::command]
+pub fn fs_read_text(
+    state: State<AppState>,
+    input: serde_json::Value,
+) -> Result<cd::DocumentSnapshot, AppError> {
+    let input: cf::FsPathInput = parse(input)?;
+    let fs = project_fs(&state, &input.project_id)?;
+    docs::read(&fs, &input.path)
+        .map(snapshot)
+        .map_err(doc_error)
+}
+
+/// "Convert to UTF-8" after the user confirmed (only that file, only if unchanged).
+#[tauri::command]
+pub fn fs_convert_utf8(
+    state: State<AppState>,
+    input: serde_json::Value,
+) -> Result<cd::DocumentSnapshot, AppError> {
+    let input: cd::ConvertUtf8Input = parse(input)?;
+    let fs = project_fs(&state, &input.project_id)?;
+    docs::convert_to_utf8(&fs, &input.path, &input.expected_disk_hash)
+        .map(snapshot)
+        .map_err(doc_error)
 }

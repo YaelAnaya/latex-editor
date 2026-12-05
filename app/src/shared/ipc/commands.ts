@@ -1,9 +1,11 @@
 // Typed command map: one entry per backend command (crates/contract COMMANDS).
 import type { AppInfo } from "./generated/AppInfo";
 import type { Capabilities } from "./generated/Capabilities";
+import type { ConvertUtf8Input } from "./generated/ConvertUtf8Input";
 import type { CreateProjectInput } from "./generated/CreateProjectInput";
 import type { CspViolation } from "./generated/CspViolation";
 import type { DeletePreview } from "./generated/DeletePreview";
+import type { DocumentSnapshot } from "./generated/DocumentSnapshot";
 import type { FileEntry } from "./generated/FileEntry";
 import type { FsCreateInput } from "./generated/FsCreateInput";
 import type { FsDeleteInput } from "./generated/FsDeleteInput";
@@ -42,6 +44,8 @@ export interface CommandMap {
   fs_delete_preview: { args: { input: FsPathInput }; result: DeletePreview };
   fs_delete: { args: { input: FsDeleteInput }; result: number };
   fs_reveal: { args: { input: FsPathInput }; result: null };
+  fs_read_text: { args: { input: FsPathInput }; result: DocumentSnapshot };
+  fs_convert_utf8: { args: { input: ConvertUtf8Input }; result: DocumentSnapshot };
 }
 
 export type Command = keyof CommandMap;
@@ -71,4 +75,6 @@ export const COMMANDS = {
   fs_delete_preview: true,
   fs_delete: true,
   fs_reveal: true,
+  fs_read_text: true,
+  fs_convert_utf8: true,
 } satisfies Record<Command, true>;
