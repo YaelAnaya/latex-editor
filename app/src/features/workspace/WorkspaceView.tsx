@@ -1,0 +1,112 @@
+import { useEffect } from "react";
+import { Group, Panel, Separator, useDefaultLayout } from "react-resizable-panels";
+import { useT } from "@/shared/i18n/i18n";
+import { localStore } from "@/shared/storage/localStore";
+import { Button } from "@/shared/ui/button";
+import { ActivityRail } from "./ActivityRail";
+import { BottomPanel, EditorPane, PdfPane, Sidebar, StatusBar } from "./Panes";
+import { Toolbar } from "./Toolbar";
+import { useCompact } from "./useCompact";
+import { useWorkspaceUi } from "./workspaceStore";
+
+/** Keyboard-focusable resizer with a 9 px hit area over a 1 px line (brief §2, §5). */
+function Resizer({ vertical = false }: { vertical?: boolean }) {
+  return (
+    <Separator
+      className={
+        vertical
+          ? "relative h-px bg-border outline-none after:absolute after:inset-x-0 after:-top-1 after:-bottom-1 hover:bg-primary focus-visible:bg-primary data-[separator=active]:bg-primary"
+          : "relative w-px bg-border outline-none after:absolute after:inset-y-0 after:-left-1 after:-right-1 hover:bg-primary focus-visible:bg-primary data-[separator=active]:bg-primary"
+      }
+    />
+  );
+}
+
+/** Persisted layout per group; panels that can be hidden are listed so each combination keeps its sizes. */
+function useLayout(id: string, panelIds: string[]) {
+  return useDefaultLayout({ id: `latex-editor.layout.${id}`, panelIds, storage: localStore });
+}
+
+export function WorkspaceView() {
+  const t = useT();
+  const compact = useCompact();
+  const ui = useWorkspaceUi();
+
+  // Entering compact width collapses the sidebar; state is kept, nothing unmounts the editor model.
+  useEffect(() => {
+    if (compact) useWorkspaceUi.setState({ sidebarVisible: false });
+  }, [compact]);
+
+  const showPdf = compact ? ui.compactPane === "pdf" : ui.pdfVisible;
+  const showEditor = !compact || ui.compactPane === "editor";
+  const outerIds = ui.sidebarVisible ? ["sidebar", "main"] : ["main"];
+  const splitIds = [showEditor && "editor", showPdf && "pdf"].filter(Boolean) as string[];
+  const outer = useLayout("outer", outerIds);
+  const vertical = useLayout("vertical", ui.bottomVisible ? ["content", "bottom"] : ["content"]);
+  const split = useLayout("split", splitIds);
+
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      <Toolbar compact={compact} />
+      <div className="flex min-h-0 flex-1">
+        <ActivityRail />
+        <Group orientation="horizontal" className="min-w-0 flex-1" {...outer}>
+          {ui.sidebarVisible && (
+            <>
+              <Panel id="sidebar" defaultSize={248} minSize={180} maxSize={420}>
+                <Sidebar />
+              </Panel>
+              <Resizer />
+            </>
+          )}
+          <Panel id="main" minSize={320}>
+            <Group orientation="vertical" {...vertical}>
+              <Panel id="content" minSize={160}>
+                <main className="flex h-full flex-col">
+                  {compact && (
+                    <fieldset className="m-0 flex gap-1 border-0 border-b bg-surface p-1">
+                      <legend className="sr-only">{t("workspace.compactSwitch")}</legend>
+                      {(["editor", "pdf"] as const).map((p) => (
+                        <Button
+                          key={p}
+                          size="sm"
+                          variant={ui.compactPane === p ? "secondary" : "ghost"}
+                          aria-pressed={ui.compactPane === p}
+                          onClick={() => ui.setCompactPane(p)}
+                        >
+                          {p === "editor" ? t("workspace.showEditor") : t("workspace.showPdf")}
+                        </Button>
+                      ))}
+                    </fieldset>
+                  )}
+                  <Group orientation="horizontal" className="min-h-0 flex-1" {...split}>
+                    {showEditor && (
+                      <Panel id="editor" defaultSize="50" minSize={320}>
+                        <EditorPane />
+                      </Panel>
+                    )}
+                    {showEditor && showPdf && <Resizer />}
+                    {showPdf && (
+                      <Panel id="pdf" defaultSize="50" minSize={320}>
+                        <PdfPane />
+                      </Panel>
+                    )}
+                  </Group>
+                </main>
+              </Panel>
+              {ui.bottomVisible && (
+                <>
+                  <Resizer vertical />
+                  <Panel id="bottom" defaultSize={180} minSize={96} maxSize={420}>
+                    <BottomPanel />
+                  </Panel>
+                </>
+              )}
+            </Group>
+          </Panel>
+        </Group>
+      </div>
+      <StatusBar />
+    </div>
+  );
+}
