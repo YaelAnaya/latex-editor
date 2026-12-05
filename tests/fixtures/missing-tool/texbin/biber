@@ -1,0 +1,3 @@
+#!/bin/sh
+echo "biber: extracting arm64 binary with lipo failed (wstatus=256)" >&2
+exit 1

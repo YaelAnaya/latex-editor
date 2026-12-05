@@ -1,0 +1,2 @@
+#!/bin/sh
+echo "Latexmk, John Collins, fake. Version 0.0"

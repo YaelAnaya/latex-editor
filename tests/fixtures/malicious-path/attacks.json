@@ -1,0 +1,37 @@
+{
+  "comment": "Relative paths an attacker controls (IPC payloads, SyncTeX/LSP results, file names). Every one must be refused or stay inside the Project Folder.",
+  "lexical": [
+    "../outside/secret.tex",
+    "chapters/../../outside/secret.tex",
+    "/etc/hosts",
+    "\\\\server\\share\\x.tex",
+    "C:/Windows/win.ini",
+    "main.tex:hidden-stream",
+    ".git/config",
+    ".git/hooks/pre-commit",
+    "chapters/.Git/HEAD",
+    "nul",
+    "CON.tex",
+    "chapters\\intro.tex",
+    "./main.tex",
+    "chapters//intro.tex",
+    "new\nline.tex",
+    "trailing-dot.",
+    ""
+  ],
+  "symlinks": {
+    "link-dir": "../outside",
+    "link-file.tex": "../outside/secret.tex",
+    "chapters/abs-link.tex": "<outside>/secret.tex",
+    "inside-link.tex": "main.tex",
+    "loop": "loop"
+  },
+  "through_symlinks": [
+    "link-dir/secret.tex",
+    "link-file.tex",
+    "chapters/abs-link.tex",
+    "inside-link.tex",
+    "loop",
+    "loop/x.tex"
+  ]
+}

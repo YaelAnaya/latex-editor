@@ -1,0 +1,5 @@
+PROBE first instance: SPIKE_LOG first-instance pid=27656 SPIKE_LOG project-lock acquired /Users/yaelito/Library/Application Support/dev.latex-editor.spike-m0-05/locks/a682e920e673d591acbcba9fc67034a2.lock 
+PROBE second launch exited with 0 after 156 ms; printed: 
+PROBE first instance received: SPIKE_LOG second-instance argv=["--open", "/var/folders/ql/rq5lk03j1kd57q492r6z8d_r0000gn/T/tmp.FU55YaRR8v/Tésis con espacios/main.tex"] cwd=/Users/yaelito/dev/latex-editor/spikes/m0-05-security
+PROBE first instance still running after hand-off (test mode exits on it): no
+PROBE with the lock held elsewhere: SPIKE_LOG project-lock held by another process: open read-only or refuse

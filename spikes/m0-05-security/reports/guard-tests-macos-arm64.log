@@ -1,0 +1,119 @@
+   Compiling security-guard v0.0.0 (/Users/yaelito/dev/latex-editor/spikes/m0-05-security/guard)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.65s
+     Running unittests src/lib.rs (target/debug/build/security-guard/971c7755ffecb6e3/out/security_guard-971c7755ffecb6e3)
+
+running 2 tests
+test paths::tests::lexical_policy ... ok
+test trust::tests::transitions ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/bin/lockholder.rs (target/debug/build/security-guard/d0bf83ed77419054/out/lockholder-d0bf83ed77419054)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/lock_and_toolchain.rs (target/debug/build/security-guard/88de2baedcdd9d25/out/lock_and_toolchain-88de2baedcdd9d25)
+
+running 3 tests
+test detects_ready_missing_and_invalid_tools ... PROBE missing-tool fixture latexmk: Ready { version: "Latexmk, John Collins, fake. Version 0.0" }
+PROBE missing-tool fixture pdflatex: Ready { version: "pdfTeX 3.14 (fake)" }
+PROBE missing-tool fixture xelatex: Missing
+PROBE missing-tool fixture lualatex: Missing
+PROBE missing-tool fixture bibtex: Invalid { reason: "cannot run: Permission denied (os error 13)" }
+PROBE missing-tool fixture biber: Invalid { reason: "exit Some(1): biber: extracting arm64 binary with lipo failed (wstatus=256)" }
+PROBE missing-tool fixture synctex: Missing
+PROBE missing-tool fixture kpsewhich: Missing
+PROBE hanging tool: Invalid { reason: "no answer within 1s" }
+ok
+test lock_is_exclusive_across_processes_and_never_stale ... PROBE lock: second process refused; after SIGKILL of the holder the lock is free again = true
+ok
+test real_tex_live ... PROBE TeX Live latexmk: Ready { version: "Latexmk, John Collins, 9 March 2026. Version 4.88" }
+PROBE TeX Live pdflatex: Ready { version: "pdfTeX 3.141592653-2.6-1.40.29 (TeX Live 2026)" }
+PROBE TeX Live xelatex: Ready { version: "XeTeX 3.141592653-2.6-0.999998 (TeX Live 2026)" }
+PROBE TeX Live lualatex: Ready { version: "This is LuaHBTeX, Version 1.24.0 (TeX Live 2026)" }
+PROBE TeX Live bibtex: Ready { version: "BibTeX 0.99e (TeX Live 2026)" }
+PROBE TeX Live biber: Invalid { reason: "exit Some(255): usage: lipo <input_file> <command> [<options> ...]" }
+PROBE TeX Live synctex: Ready { version: "This is SyncTeX command line utility, version 1.5" }
+PROBE TeX Live kpsewhich: Ready { version: "kpathsea version 6.4.2" }
+ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.39s
+
+     Running tests/paths.rs (target/debug/build/security-guard/893f2a44784a7e42/out/paths-893f2a44784a7e42)
+
+running 4 tests
+test malicious_path_fixture_never_escapes ... PROBE refused "../outside/secret.tex": read=ParentDir write=ParentDir
+PROBE refused "chapters/../../outside/secret.tex": read=ParentDir write=ParentDir
+PROBE refused "/etc/hosts": read=Absolute write=Absolute
+PROBE refused "\\\\server\\share\\x.tex": read=Absolute write=Absolute
+PROBE refused "C:/Windows/win.ini": read=Invalid("colon (drive letter or alternate data stream)") write=Invalid("colon (drive letter or alternate data stream)")
+PROBE refused "main.tex:hidden-stream": read=Invalid("colon (drive letter or alternate data stream)") write=Invalid("colon (drive letter or alternate data stream)")
+PROBE refused ".git/config": read=Denied write=Denied
+PROBE refused ".git/hooks/pre-commit": read=Denied write=Denied
+PROBE refused "chapters/.Git/HEAD": read=Denied write=Denied
+PROBE refused "nul": read=Invalid("device name") write=Invalid("device name")
+PROBE refused "CON.tex": read=Invalid("device name") write=Invalid("device name")
+PROBE refused "chapters\\intro.tex": read=Invalid("backslash") write=Invalid("backslash")
+PROBE refused "./main.tex": read=Invalid("dot component") write=Invalid("dot component")
+PROBE refused "chapters//intro.tex": read=Invalid("empty component") write=Invalid("empty component")
+PROBE refused "new\nline.tex": read=Invalid("control character") write=Invalid("control character")
+PROBE refused "trailing-dot.": read=Invalid("trailing dot or space") write=Invalid("trailing dot or space")
+PROBE refused "": read=Empty write=Empty
+PROBE refused "link-dir/secret.tex": read=Symlink write=Symlink
+PROBE refused "link-file.tex": read=Symlink write=Symlink
+PROBE refused "chapters/abs-link.tex": read=Symlink write=Symlink
+PROBE refused "inside-link.tex": read=Symlink write=Symlink
+PROBE refused "loop": read=Symlink write=Symlink
+PROBE refused "loop/x.tex": read=Symlink write=Symlink
+PROBE 23 attacks refused; outside unchanged; symlinks listed as non-editable: ["chapters/abs-link.tex", "inside-link.tex", "link-dir", "link-file.tex", "loop"]
+ok
+test swap_inside_the_window ... PROBE naive check-then-use with the swap inside the window: write landed outside = true
+PROBE ProjectFs: handle opened before the swap still writes inside; path through the swapped symlink refused (Symlink)
+ok
+test symlink_swap_race ... PROBE race naive (canonicalize + prefix check + std::fs): 1331 swaps, 17677 attempts, 11015 reads refused, 6615 writes ok, 0 reads escaped, 0 writes escaped
+PROBE race ProjectFs (cap-std handles, no-follow): 620 swaps, 14287 attempts, 13712 reads refused, 618 writes ok, 0 reads escaped, 0 writes escaped
+ok
+test unicode_and_spaces_are_allowed ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.03s
+
+     Running tests/procs.rs (target/debug/build/security-guard/9ac0e4f2536910a7/out/procs-9ac0e4f2536910a7)
+
+running 3 tests
+test deep_tree_in_the_group_is_killed_by_both_strategies ... PROBE deep tree (TERM ignored) with GroupOnly: descendants signalled individually=0 survivors=[]
+PROBE deep tree (TERM ignored) with GroupAndTree: descendants signalled individually=3 survivors=[]
+ok
+test double_forked_daemon_is_out_of_reach ... PROBE double-forked daemon with GroupAndTree: descendants signalled individually=2 survivors=[28116]
+PROBE double-forked daemon survives tree termination: true
+ok
+test setsid_grandchild_escapes_the_group_but_not_the_tree_snapshot ... PROBE setsid grandchild with GroupOnly: descendants signalled individually=0 survivors=[28182]
+PROBE setsid grandchild with GroupAndTree: descendants signalled individually=1 survivors=[]
+ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.77s
+
+     Running tests/tex_env.rs (target/debug/build/security-guard/87834c4bb941fb13/out/tex_env-87834c4bb941fb13)
+
+running 4 tests
+test environment_secrets_do_not_reach_tex ... PROBE kpathsea \input{$LEAKME}: secret in log/output with sanitized env = false, if the variable were inherited = false
+PROBE Lua os.getenv: secret in log/output with sanitized env = false, if the variable were inherited = true
+ok
+test lua_cannot_spawn_processes_without_shell_escape ... PROBE Lua os.execute/io.popen with shell-escape Off: build ok=true markers=[]
+PROBE Lua os.execute/io.popen with shell-escape Restricted: build ok=true markers=[]
+ok
+test lua_file_operations_outside_the_snapshot ... PROBE Lua outside the snapshot, openout_any=p (runner): build ok=true effects=[] read outside=true
+PROBE Lua outside the snapshot, openout_any=a (control): build ok=true effects=["io.open w abs", "io.open w ../", "os.remove", "os.rename", "lfs.mkdir", "lfs.rmdir", "lfs.touch"] read outside=true
+ok
+test safer_breaks_luaotfload ... PROBE lualatex --safer on a minimal document: luaotfload refuses = true
+ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.53s
+
+   Doc-tests security_guard
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
