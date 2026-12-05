@@ -60,7 +60,7 @@ Backend: modules `workspace`, `documents`, `language`, `build`, `artifacts`, `sy
 
 ## 4. LSP (FR-03/04/05/09/10)
 
-TexLab: 1 process per Workspace, with or without Trust (ADR-0011): without executors (build, forward search, external linters) and with URIs restricted to the Project Folder; the bridge rejects reads outside it. Run the signed/verified sidecar where applicable, with bounded `cwd` and environment. Disable the server's build-on-save, external forward search and automatic external linter; validate the exact configuration of the pinned TexLab. Do not expose arbitrary JSON-RPC from the UI: method allowlist and URI/capability validation. Reject `workspace/executeCommand`, unsupported dynamic registration and external filesystem operations; answer `workspace/configuration` with controlled settings.
+TexLab: 1 process per Workspace, with or without Trust (ADR-0011): without executors (build, forward search, external linters) and with protocol URIs restricted to the Project Folder. The bridge rejects external URIs and drops external locations and diagnostics, but TexLab's own reads of externally included files are an accepted v1.0 limitation (ADR-0011). Run the signed/verified sidecar where applicable, with a `cwd` outside the Project Folder, an empty PATH without Trust, and a bounded environment. Disable the server's build-on-save, external forward search and automatic external linter; validate the exact configuration of the pinned TexLab. Do not expose arbitrary JSON-RPC from the UI: method allowlist and URI/capability validation. Reject `workspace/executeCommand`, unsupported dynamic registration and external filesystem operations; answer `workspace/configuration` with controlled settings.
 
 ```mermaid
 sequenceDiagram

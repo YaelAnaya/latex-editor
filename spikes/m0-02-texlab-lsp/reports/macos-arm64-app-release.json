@@ -1,0 +1,56 @@
+{
+  "timestamp": "2026-12-05T04:58:26.281Z",
+  "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)",
+  "results": [
+    {
+      "id": "completion-user-macro",
+      "pass": true,
+      "detail": "myvec offered=true first=myvec"
+    },
+    {
+      "id": "completion-citation-key",
+      "pass": true,
+      "detail": "knuth1984 offered=true first=knuth1984,lamport1994"
+    },
+    {
+      "id": "completion-label-other-file",
+      "pass": true,
+      "detail": "eq:energy (method.tex) offered=true"
+    },
+    {
+      "id": "hover-and-sanitizer",
+      "pass": true,
+      "detail": "hoverChars=54 sanitized=true xssOut=\"<p><strong>b</strong>  <a>link</a></p>\\n\""
+    },
+    {
+      "id": "definition-cross-file",
+      "pass": true,
+      "detail": "landedIn=chapters/method.tex"
+    },
+    {
+      "id": "references-multi-file",
+      "pass": true,
+      "detail": "locations=2 files=chapters/intro.tex,chapters/method.tex"
+    },
+    {
+      "id": "diagnostics-published",
+      "pass": true,
+      "detail": "diagnostics=1"
+    },
+    {
+      "id": "policy-blocks-execute-command",
+      "pass": true,
+      "detail": "method not allowed: workspace/executeCommand"
+    },
+    {
+      "id": "restart-replays-unsaved-buffer",
+      "pass": true,
+      "detail": "before=true generation 1->2 afterRestart=true"
+    },
+    {
+      "id": "completion-latency",
+      "pass": true,
+      "detail": "n=30 p50=1.0ms p95=1.0ms (IPC→bridge→TexLab→back; NFR-02 ≤500ms)"
+    }
+  ]
+}

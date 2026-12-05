@@ -1,0 +1,51 @@
+SPIKE_LOG load effect intro.tex
+SPIKE_LOG loaded intro.tex cancelled=false
+SPIKE_LOG view ready, resolving 0 waiter(s)
+SPIKE_LOG test start completion-user-macro
+SPIKE_LOG openUri intro.tex current=intro.tex hasView=true
+SPIKE_LOG load effect intro.tex
+SPIKE_LOG loaded intro.tex cancelled=false
+SPIKE_LOG view ready, resolving 1 waiter(s)
+SPIKE_LOG test start completion-citation-key
+SPIKE_LOG test start completion-label-other-file
+SPIKE_LOG test start hover-and-sanitizer
+SPIKE_LOG openUri intro.tex current=intro.tex hasView=true
+SPIKE_LOG load effect intro.tex
+SPIKE_LOG loaded intro.tex cancelled=false
+SPIKE_LOG view ready, resolving 1 waiter(s)
+SPIKE_LOG test start definition-cross-file
+SPIKE_LOG openUri intro.tex current=intro.tex hasView=true
+SPIKE_LOG load effect intro.tex
+SPIKE_LOG loaded intro.tex cancelled=false
+SPIKE_LOG view ready, resolving 1 waiter(s)
+SPIKE_LOG diag definition direct=[{"range":{"end":{"character":17,"line":1},"start":{"character":7,"line":1}},"uri":"file:///Users/yaelito/dev/latex-editor/tests/fixtures/multi-file/chapters/method.tex"}]
+SPIKE_LOG openUri method.tex current=intro.tex hasView=true
+SPIKE_LOG load effect method.tex
+SPIKE_LOG loaded method.tex cancelled=false
+SPIKE_LOG view ready, resolving 1 waiter(s)
+SPIKE_LOG test start references-multi-file
+SPIKE_LOG openUri method.tex current=method.tex hasView=true
+SPIKE_LOG load effect method.tex
+SPIKE_LOG loaded method.tex cancelled=false
+SPIKE_LOG view ready, resolving 1 waiter(s)
+SPIKE_LOG test start diagnostics-published
+SPIKE_LOG openUri intro.tex current=method.tex hasView=true
+SPIKE_LOG load effect intro.tex
+SPIKE_LOG loaded intro.tex cancelled=false
+SPIKE_LOG view ready, resolving 1 waiter(s)
+SPIKE_LOG test start policy-blocks-execute-command
+SPIKE_LOG test start restart-replays-unsaved-buffer
+SPIKE_LOG openUri intro.tex current=intro.tex hasView=true
+SPIKE_LOG load effect intro.tex
+SPIKE_LOG loaded intro.tex cancelled=false
+SPIKE_LOG view ready, resolving 1 waiter(s)
+SPIKE_LOG lsp-state Restarting
+SPIKE_LOG lsp-state Starting
+SPIKE_LOG lsp-state Ready
+SPIKE_LOG test start completion-latency
+SPIKE_LOG openUri intro.tex current=intro.tex hasView=true
+SPIKE_LOG load effect intro.tex
+SPIKE_LOG loaded intro.tex cancelled=false
+SPIKE_LOG view ready, resolving 1 waiter(s)
+SPIKE_LOG lsp-state Stopped
+SPIKE_LOG lsp-state Stopped
