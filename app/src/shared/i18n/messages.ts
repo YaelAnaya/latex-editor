@@ -66,6 +66,13 @@ export const en = {
   "settings.toolchainHint": "TeX detection and paths arrive with M1-05.",
   "settings.trust": "Project Trust",
   "settings.trustHint": "Trust is set per Project when one is open.",
+  "settings.saveFailed": "The setting couldn't be saved.",
+  "error.invalidArgument": "The value isn't valid.",
+  "error.notFound": "It no longer exists.",
+  "error.io": "The file couldn't be read or written. Try again.",
+  "error.limitExceeded": "The input is too large.",
+  "error.internal": "Something went wrong inside the app.",
+  "error.ipc": "The app couldn't reach its backend.",
 } as const;
 
 export type MessageKey = keyof typeof en;
@@ -136,4 +143,11 @@ export const es: Record<MessageKey, string> = {
   "settings.toolchainHint": "La detección y las rutas de TeX llegan con M1-05.",
   "settings.trust": "Confianza del proyecto",
   "settings.trustHint": "La confianza se define por proyecto cuando hay uno abierto.",
+  "settings.saveFailed": "No se pudo guardar el ajuste.",
+  "error.invalidArgument": "El valor no es válido.",
+  "error.notFound": "Ya no existe.",
+  "error.io": "No se pudo leer o escribir el archivo. Inténtalo de nuevo.",
+  "error.limitExceeded": "La entrada es demasiado grande.",
+  "error.internal": "Algo falló dentro de la aplicación.",
+  "error.ipc": "La aplicación no pudo comunicarse con su backend.",
 };

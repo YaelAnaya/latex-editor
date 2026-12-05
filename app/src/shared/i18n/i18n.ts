@@ -18,3 +18,9 @@ export function useT(): (key: MessageKey) => string {
   const catalog = catalogs[useLocale()];
   return (key) => catalog[key];
 }
+
+/** Text for an AppError's messageKey; unknown keys fall back to the generic internal error. */
+export function useErrorText(): (messageKey: string) => string {
+  const t = useT();
+  return (messageKey) => (messageKey in en ? t(messageKey as MessageKey) : t("error.internal"));
+}

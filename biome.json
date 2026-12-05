@@ -6,7 +6,15 @@
     "useIgnoreFile": true
   },
   "files": {
-    "includes": ["**", "!spikes", "!**/dist", "!**/target", "!src-tauri/gen", "!**/*.md"]
+    "includes": [
+      "**",
+      "!spikes",
+      "!**/dist",
+      "!**/target",
+      "!src-tauri/gen",
+      "!**/*.md",
+      "!app/src/shared/ipc/generated"
+    ]
   },
   "formatter": {
     "indentStyle": "space",
@@ -39,7 +47,7 @@
   },
   "overrides": [
     {
-      "includes": ["app/src/shared/ipc/**"],
+      "includes": ["app/src/shared/ipc/tauri-bridge.ts"],
       "linter": {
         "rules": {
           "style": {

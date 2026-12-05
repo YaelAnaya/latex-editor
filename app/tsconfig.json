@@ -15,7 +15,8 @@
     "types": ["vite/client", "@testing-library/jest-dom/vitest"],
     "paths": {
       "@/*": ["./src/*"]
-    }
+    },
+    "resolveJsonModule": true
   },
   "include": ["src"]
 }

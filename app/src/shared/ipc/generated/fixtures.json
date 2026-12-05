@@ -1,0 +1,43 @@
+{
+  "appError": {
+    "code": "INVALID_ARGUMENT",
+    "details": {
+      "clamped": false,
+      "field": "editorFontSize",
+      "max": 24.0
+    },
+    "messageKey": "error.invalidArgument",
+    "retryable": false
+  },
+  "appInfo": {
+    "identifier": "io.github.yaelanaya.latex-editor",
+    "name": "LaTeX Editor",
+    "version": "0.1.0"
+  },
+  "commands": [
+    "app_info",
+    "settings_get",
+    "settings_update",
+    "log_csp_violation"
+  ],
+  "logEvent": {
+    "emittedAt": "2026-12-05T10:00:00Z",
+    "payload": {
+      "offset": 0,
+      "stream": "stdout",
+      "text": "This is pdfTeX",
+      "truncated": false
+    },
+    "projectId": "4b0c4c1e-8f4e-4d38-9d43-1f7a1a2b3c4d",
+    "sequence": 7,
+    "workspaceGeneration": 1
+  },
+  "settings": {
+    "editorFontSize": 16,
+    "language": "es",
+    "theme": "dark"
+  },
+  "settingsPatch": {
+    "theme": "light"
+  }
+}
