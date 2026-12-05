@@ -18,13 +18,13 @@ test.beforeEach(async ({ page }) => {
   await page.goto("/");
 });
 
-test("settings: theme and language through the real Select popovers", async ({ page }) => {
+test("settings: theme and language through the choice menus", async ({ page }) => {
   await page.getByRole("button", { name: "Settings" }).click();
-  await page.getByRole("combobox", { name: "Theme" }).click();
-  await page.getByRole("option", { name: "Dark" }).click();
+  await page.getByRole("button", { name: "Theme: System" }).click();
+  await page.getByRole("menuitemradio", { name: "Dark" }).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
-  await page.getByRole("combobox", { name: "Language" }).click();
-  await page.getByRole("option", { name: "Español" }).click();
+  await page.getByRole("button", { name: "Language: System default" }).click();
+  await page.getByRole("menuitemradio", { name: "Español" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Ajustes" })).toBeVisible();
   // Keyboard on the font size slider.
   await page.getByRole("slider", { name: "Tamaño de letra del editor" }).focus();
@@ -35,8 +35,30 @@ test("settings: theme and language through the real Select popovers", async ({ p
   expect(await cspViolations(page)).toEqual([]);
 });
 
+async function openDemo(page: Page) {
+  await page.getByRole("button", { name: "Open folder" }).click();
+  await expect(page.getByRole("dialog", { name: "Do you trust this folder?" })).toBeVisible();
+  await page.getByRole("button", { name: "Open for editing only" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+}
+
+test("create project dialog and trust dialog under the strict CSP", async ({ page }) => {
+  await page.getByRole("button", { name: "Create project" }).click();
+  await page.getByLabel("Title").fill("Mi tesis");
+  await page.getByRole("checkbox", { name: "Add a bibliography (references.bib)" }).click();
+  await expect(page.getByRole("dialog", { name: "Create project" })).toContainText("main.tex, references.bib");
+  await page.getByRole("button", { name: "Choose folder and create" }).click();
+  await expect(page.getByRole("toolbar", { name: "Workspace toolbar" })).toBeVisible();
+  await page.getByRole("button", { name: /Mi tesis/ }).click();
+  await page.getByRole("menuitem", { name: "Close project" }).click();
+  await expect(page.getByRole("button", { name: "Open Mi tesis" })).toBeVisible();
+  await openDemo(page);
+  await expect(page.getByText("Editing only: tools are disabled for this Project.")).toBeVisible();
+  expect(await cspViolations(page)).toEqual([]);
+});
+
 test("workspace: keyboard resizing, panel toggles and tooltips", async ({ page }) => {
-  await page.getByRole("button", { name: /Preview workspace/ }).click();
+  await openDemo(page);
   await expect(page.getByRole("toolbar", { name: "Workspace toolbar" })).toBeVisible();
   const sidebar = page.getByRole("complementary", { name: "Explorer" });
   const before = (await sidebar.boundingBox())?.width ?? 0;
@@ -56,7 +78,7 @@ test("workspace: keyboard resizing, panel toggles and tooltips", async ({ page }
 
 test("workspace at the 900×600 minimum switches between editor and PDF", async ({ page }) => {
   await page.setViewportSize({ width: 900, height: 600 });
-  await page.getByRole("button", { name: /Preview workspace/ }).click();
+  await openDemo(page);
   await expect(page.getByRole("complementary")).toHaveCount(0);
   await page.getByRole("button", { name: "PDF", exact: true }).click();
   await expect(page.getByRole("region", { name: "PDF" })).toBeVisible();

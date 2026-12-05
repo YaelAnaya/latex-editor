@@ -2,8 +2,11 @@
 //! No dependencies besides `std`; scripts/check-layers.sh enforces it.
 
 pub mod ids;
+pub mod magic;
+pub mod paths;
 pub mod product;
 pub mod project;
 pub mod settings;
+pub mod template;
 pub mod toolchain;
 pub mod trust;

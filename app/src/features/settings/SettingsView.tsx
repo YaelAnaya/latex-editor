@@ -11,8 +11,8 @@ import {
   useSettings,
 } from "@/shared/settings/settingsStore";
 import { Button } from "@/shared/ui/button";
+import { Choice } from "@/shared/ui/choice";
 import { Label } from "@/shared/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/shared/ui/select";
 import { Slider } from "@/shared/ui/slider";
 import { ToolchainPanel } from "./ToolchainPanel";
 
@@ -65,19 +65,17 @@ export function SettingsView() {
         )}
         <Section title={t("settings.general")}>
           <Row label={t("settings.language")} htmlFor={ids.language}>
-            <Select
+            <Choice
+              id={ids.language}
+              label={t("settings.language")}
               value={settings.language}
-              onValueChange={(v) => void settings.update({ language: v as LanguagePreference })}
-            >
-              <SelectTrigger id={ids.language} className="w-48">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="system">{t("settings.language.system")}</SelectItem>
-                <SelectItem value="es">Español</SelectItem>
-                <SelectItem value="en">English</SelectItem>
-              </SelectContent>
-            </Select>
+              onChange={(v) => void settings.update({ language: v as LanguagePreference })}
+              options={[
+                { value: "system", label: t("settings.language.system") },
+                { value: "es", label: "Español" },
+                { value: "en", label: "English" },
+              ]}
+            />
           </Row>
           <Row label={t("settings.updates")}>
             <span className="text-xs text-muted-foreground">{t("settings.updatesHint")}</span>
@@ -100,18 +98,13 @@ export function SettingsView() {
         </Section>
         <Section title={t("settings.appearance")}>
           <Row label={t("settings.theme")} htmlFor={ids.theme}>
-            <Select value={settings.theme} onValueChange={(v) => void settings.update({ theme: v as ThemePreference })}>
-              <SelectTrigger id={ids.theme} className="w-48">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {themes.map(([v, k]) => (
-                  <SelectItem key={v} value={v}>
-                    {t(k)}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <Choice
+              id={ids.theme}
+              label={t("settings.theme")}
+              value={settings.theme}
+              onChange={(v) => void settings.update({ theme: v as ThemePreference })}
+              options={themes.map(([v, k]) => ({ value: v, label: t(k) }))}
+            />
           </Row>
         </Section>
         <Section title={t("settings.toolchain")}>

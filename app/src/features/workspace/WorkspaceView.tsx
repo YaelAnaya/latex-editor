@@ -1,11 +1,14 @@
 import { useEffect } from "react";
 import { Group, Panel, Separator, useDefaultLayout } from "react-resizable-panels";
-import { useT } from "@/shared/i18n/i18n";
+import { Navigate, useParams } from "react-router";
+import { useErrorText, useT } from "@/shared/i18n/i18n";
 import { localStore } from "@/shared/storage/localStore";
 import { Button } from "@/shared/ui/button";
+import { useWorkspace } from "@/shared/workspace/workspaceStore";
 import { ActivityRail } from "./ActivityRail";
 import { BottomPanel, EditorPane, PdfPane, Sidebar, StatusBar } from "./Panes";
 import { Toolbar } from "./Toolbar";
+import { TrustDialog } from "./TrustDialog";
 import { useCompact } from "./useCompact";
 import { useWorkspaceUi } from "./workspaceStore";
 
@@ -27,7 +30,55 @@ function useLayout(id: string, panelIds: string[]) {
   return useDefaultLayout({ id: `latex-editor.layout.${id}`, panelIds, storage: localStore });
 }
 
+/** Inline notices under the toolbar (APP_FLOW: prefer banners over dialogs when nothing is blocked). */
+function Notices() {
+  const t = useT();
+  const errorText = useErrorText();
+  const { current, error } = useWorkspace();
+  if (!current) return null;
+  const notes: { key: string; text: string; tone: "info" | "error" }[] = [];
+  if (error) notes.push({ key: "error", text: errorText(error.messageKey), tone: "error" });
+  if (!current.mainDocument)
+    notes.push({
+      key: "main",
+      text: current.candidates.length > 1 ? t("workspace.chooseMain") : t("workspace.noMain"),
+      tone: "info",
+    });
+  if (!current.capabilities.build && !current.trustPrompt)
+    notes.push({ key: "trust", text: t("workspace.untrusted"), tone: "info" });
+  if (notes.length === 0) return null;
+  return (
+    <div className="space-y-px border-b">
+      {notes.map((n) => (
+        <p
+          key={n.key}
+          role={n.tone === "error" ? "alert" : "status"}
+          className={
+            n.tone === "error"
+              ? "bg-surface px-3 py-1.5 text-xs text-error"
+              : "bg-surface px-3 py-1.5 text-xs text-muted-foreground"
+          }
+        >
+          {n.text}
+        </p>
+      ))}
+    </div>
+  );
+}
+
 export function WorkspaceView() {
+  const { projectId } = useParams();
+  const { current, busy, openRecent } = useWorkspace();
+  const matches = current?.project.id === projectId;
+  // A direct route (dev reload, session restore later) reopens the Project through the backend.
+  useEffect(() => {
+    if (!matches && projectId && !busy) void openRecent(projectId);
+  }, [matches, projectId, busy, openRecent]);
+  if (!matches) return busy || !useWorkspace.getState().error ? null : <Navigate to="/" replace />;
+  return <WorkspaceShell />;
+}
+
+function WorkspaceShell() {
   const t = useT();
   const compact = useCompact();
   const ui = useWorkspaceUi();
@@ -48,6 +99,8 @@ export function WorkspaceView() {
   return (
     <div className="flex h-full min-h-0 flex-col">
       <Toolbar compact={compact} />
+      <Notices />
+      <TrustDialog />
       <div className="flex min-h-0 flex-1">
         <ActivityRail />
         <Group orientation="horizontal" className="min-w-0 flex-1" {...outer}>

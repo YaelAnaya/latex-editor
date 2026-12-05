@@ -4,6 +4,7 @@
 
 pub mod builds;
 pub mod migrations;
+pub mod project_settings;
 pub mod projects;
 pub mod sessions;
 pub mod settings;

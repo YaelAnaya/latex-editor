@@ -2,6 +2,7 @@
 import { type IpcBridge, inTauri } from "./bridge";
 import type { Args, Command, Result } from "./commands";
 import { IpcError, toAppError } from "./errors";
+import type { CreateProjectInput } from "./generated/CreateProjectInput";
 import type { CspViolation } from "./generated/CspViolation";
 import type { ProjectSetTrust } from "./generated/ProjectSetTrust";
 import type { SettingsPatch } from "./generated/SettingsPatch";
@@ -34,6 +35,14 @@ export const ipc = {
   toolchainSetPath: (path: string | null) => call("toolchain_set_path", { input: { path } }),
   projectCapabilities: (projectId: string) => call("project_capabilities", { projectId }),
   projectSetTrust: (input: ProjectSetTrust) => call("project_set_trust", { input }),
+  projectList: () => call("project_list", none),
+  projectOpenDialog: (title: string) => call("project_open_dialog", { title }),
+  projectOpenRecent: (projectId: string) => call("project_open_recent", { projectId }),
+  projectCreateDialog: (input: CreateProjectInput, title: string) => call("project_create_dialog", { input, title }),
+  projectLocateDialog: (projectId: string, title: string) => call("project_locate_dialog", { projectId, title }),
+  projectSetMainDocument: (projectId: string, path: string) =>
+    call("project_set_main_document", { input: { projectId, path } }),
+  projectClose: (projectId: string) => call("project_close", { projectId }),
 };
 
 /** Forwards CSP violations to the backend log. */
@@ -52,10 +61,13 @@ export function reportCspViolations(): void {
 export { IpcError, isAppError, toAppError } from "./errors";
 export type { AppError } from "./generated/AppError";
 export type { Capabilities } from "./generated/Capabilities";
+export type { CreateProjectInput } from "./generated/CreateProjectInput";
 export type { ErrorCode } from "./generated/ErrorCode";
 export type { LanguagePreference } from "./generated/LanguagePreference";
+export type { ProjectSummary } from "./generated/ProjectSummary";
 export type { Settings } from "./generated/Settings";
 export type { SettingsPatch } from "./generated/SettingsPatch";
 export type { ThemePreference } from "./generated/ThemePreference";
 export type { ToolchainReport } from "./generated/ToolchainReport";
 export type { ToolStatus } from "./generated/ToolStatus";
+export type { WorkspaceState } from "./generated/WorkspaceState";

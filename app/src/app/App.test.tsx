@@ -1,6 +1,6 @@
 import { fireEvent, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { renderApp } from "@/test-utils";
+import { renderApp, renderWorkspace } from "@/test-utils";
 
 describe("routes (APP_FLOW §1)", () => {
   it("renders the welcome view", () => {
@@ -17,7 +17,7 @@ describe("routes (APP_FLOW §1)", () => {
   });
 
   it("settings opened from the workspace returns to the workspace", async () => {
-    renderApp("/workspace/demo");
+    await renderWorkspace();
     fireEvent.click(screen.getByRole("button", { name: "Settings" }));
     fireEvent.click(await screen.findByRole("button", { name: "Back" }));
     expect(await screen.findByRole("toolbar", { name: "Workspace toolbar" })).toBeInTheDocument();

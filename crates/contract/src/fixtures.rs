@@ -10,6 +10,9 @@ use crate::toolchain::{
     TexbinSource, ToolStateKind, ToolStatus, ToolchainReport, ToolchainSetPath,
 };
 use crate::trust::{Capabilities, ProjectSetTrust, ShellEscapeMode, TrustChange};
+use crate::workspace::{
+    CreateProjectInput, ProjectSummary, SetMainDocumentInput, TemplateLanguage, WorkspaceState,
+};
 use std::path::PathBuf;
 
 fn out_dir() -> PathBuf {
@@ -88,6 +91,14 @@ fn round_trips_and_writes_fixtures() {
             ],
         },
         "capabilities": Capabilities { build: true, git: true, shell_escape: Some(ShellEscapeMode::Restricted), texlab_path: true },
+        "workspaceState": WorkspaceState {
+            project: ProjectSummary { id: "4b0c4c1e-8f4e-4d38-9d43-1f7a1a2b3c4d".into(), display_name: "Tésis".into(), root_path: "/Users/me/Tésis".into(), last_opened_at: "2026-12-05T10:00:00Z".into(), trusted: false, missing: false },
+            main_document: None,
+            candidates: vec!["slides.tex".into(), "thesis.tex".into()],
+            trust_prompt: true,
+            capabilities: Capabilities { build: false, git: false, shell_escape: None, texlab_path: false },
+        },
+        "createProjectInput": CreateProjectInput { title: "Mi tesis".into(), language: TemplateLanguage::Es, bibliography: true, git: false },
         "projectSetTrust": ProjectSetTrust { project_id: "4b0c4c1e-8f4e-4d38-9d43-1f7a1a2b3c4d".into(), change: TrustChange::EnableRestrictedShellEscape, confirmed: true },
     });
     let dir = out_dir();
@@ -124,6 +135,18 @@ fn command_inputs_have_no_process_fields() {
             project_id: "p".into(),
             change: TrustChange::Grant,
             confirmed: false,
+        })
+        .unwrap(),
+        serde_json::to_value(CreateProjectInput {
+            title: "t".into(),
+            language: TemplateLanguage::En,
+            bibliography: false,
+            git: true,
+        })
+        .unwrap(),
+        serde_json::to_value(SetMainDocumentInput {
+            project_id: "p".into(),
+            path: "main.tex".into(),
         })
         .unwrap(),
     ];

@@ -8,6 +8,7 @@ pub mod settings;
 pub mod system;
 pub mod toolchain;
 pub mod trust;
+pub mod workspace;
 
 /// Commands exposed by the backend. The frontend mock must implement exactly these.
 pub const COMMANDS: &[&str] = &[
@@ -19,6 +20,13 @@ pub const COMMANDS: &[&str] = &[
     "toolchain_set_path",
     "project_capabilities",
     "project_set_trust",
+    "project_list",
+    "project_open_dialog",
+    "project_open_recent",
+    "project_create_dialog",
+    "project_locate_dialog",
+    "project_set_main_document",
+    "project_close",
 ];
 
 #[cfg(test)]

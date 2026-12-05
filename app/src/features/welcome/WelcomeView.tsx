@@ -1,13 +1,13 @@
 import { FilePlus2, FolderOpen, Settings } from "lucide-react";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
-import { useT } from "@/shared/i18n/i18n";
+import { useErrorText, useLocale, useT } from "@/shared/i18n/i18n";
+import type { ProjectSummary } from "@/shared/ipc";
 import { useOpenSettings } from "@/shared/settings/navigation";
 import { canBuild, useToolchain } from "@/shared/toolchain/toolchainStore";
 import { Button } from "@/shared/ui/button";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/shared/ui/tooltip";
-
-// Features never import @tauri-apps/api directly; backend access goes through shared/ipc.
+import { useWorkspace } from "@/shared/workspace/workspaceStore";
+import { CreateProjectDialog } from "./CreateProjectDialog";
 
 /** Discreet toolchain status (brief §2); detection runs in the background and never blocks writing. */
 function ToolchainStatus() {
@@ -28,22 +28,53 @@ function ToolchainStatus() {
     </span>
   );
 }
+
+function Recent({ p, onOpen, onLocate }: { p: ProjectSummary; onOpen: () => void; onLocate: () => void }) {
+  const t = useT();
+  const locale = useLocale();
+  const date = new Date(p.lastOpenedAt).toLocaleDateString(locale, { dateStyle: "medium" });
+  return (
+    <li className="flex items-center gap-3 px-3 py-2">
+      <div className="min-w-0 flex-1">
+        <p className="truncate font-medium">{p.displayName}</p>
+        <p className="truncate text-xs text-muted-foreground" title={p.rootPath}>
+          {p.rootPath} · {date}
+        </p>
+      </div>
+      {p.missing ? (
+        <>
+          <span className="text-xs text-warning">{t("welcome.notFound")}</span>
+          <Button size="sm" variant="outline" onClick={onLocate} aria-label={`${t("welcome.locate")} ${p.displayName}`}>
+            {t("welcome.locate")}
+          </Button>
+        </>
+      ) : (
+        <Button size="sm" variant="outline" onClick={onOpen} aria-label={`${t("welcome.openRecent")} ${p.displayName}`}>
+          {t("welcome.openRecent")}
+        </Button>
+      )}
+    </li>
+  );
+}
+
 export function WelcomeView() {
   const t = useT();
+  const errorText = useErrorText();
   const navigate = useNavigate();
   const openSettings = useOpenSettings();
-  // Not yet implemented: focusable aria-disabled buttons keep the tooltip reachable by keyboard.
-  const soon = (label: string, icon: React.ReactNode) => (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <Button aria-disabled="true" className="cursor-not-allowed opacity-50" onClick={(e) => e.preventDefault()}>
-          {icon}
-          {label}
-        </Button>
-      </TooltipTrigger>
-      <TooltipContent>{t("common.comingSoon")}</TooltipContent>
-    </Tooltip>
-  );
+  const ws = useWorkspace();
+  const [creating, setCreating] = useState(false);
+  const { loadRecents } = ws;
+
+  useEffect(() => {
+    void loadRecents();
+  }, [loadRecents]);
+
+  const go = (s: { project: { id: string } } | null) => {
+    if (s) navigate(`/workspace/${s.project.id}`);
+    else void loadRecents();
+  };
+
   return (
     <div className="flex h-full flex-col">
       <header className="flex h-12 items-center justify-end px-3">
@@ -58,24 +89,48 @@ export function WelcomeView() {
           <p className="text-muted-foreground">{t("welcome.tagline")}</p>
         </div>
         <div className="flex flex-wrap gap-2">
-          {soon(t("welcome.create"), <FilePlus2 className="size-4" aria-hidden />)}
-          {soon(t("welcome.open"), <FolderOpen className="size-4" aria-hidden />)}
+          <Button onClick={() => setCreating(true)} disabled={ws.busy}>
+            <FilePlus2 className="size-4" aria-hidden />
+            {t("welcome.create")}
+          </Button>
+          <Button
+            variant="outline"
+            disabled={ws.busy}
+            onClick={async () => go(await ws.openDialog(t("dialog.openTitle")))}
+          >
+            <FolderOpen className="size-4" aria-hidden />
+            {t("welcome.open")}
+          </Button>
         </div>
+        {ws.error && (
+          <p role="alert" className="rounded-md border border-error/40 px-3 py-2 text-error">
+            {errorText(ws.error.messageKey)}
+          </p>
+        )}
         <section aria-labelledby="recents-title" className="space-y-2">
           <h2 id="recents-title" className="text-base font-medium">
             {t("welcome.recents")}
           </h2>
-          <p className="rounded-md border border-dashed p-4 text-muted-foreground">{t("welcome.recentsEmpty")}</p>
-        </section>
-        <div className="flex items-center justify-between text-xs text-muted-foreground">
-          <ToolchainStatus />
-          {(import.meta.env.DEV || import.meta.env.VITE_E2E === "1") && (
-            <Button variant="link" size="sm" onClick={() => navigate("/workspace/preview")}>
-              {t("welcome.preview")}
-            </Button>
+          {ws.recents.length === 0 ? (
+            <p className="rounded-md border border-dashed p-4 text-muted-foreground">{t("welcome.recentsEmpty")}</p>
+          ) : (
+            <ul className="divide-y rounded-md border">
+              {ws.recents.map((p) => (
+                <Recent
+                  key={p.id}
+                  p={p}
+                  onOpen={async () => go(await ws.openRecent(p.id))}
+                  onLocate={async () => go(await ws.locate(p.id, t("dialog.locateTitle")))}
+                />
+              ))}
+            </ul>
           )}
+        </section>
+        <div className="text-xs text-muted-foreground">
+          <ToolchainStatus />
         </div>
       </main>
+      <CreateProjectDialog open={creating} onOpenChange={setCreating} />
     </div>
   );
 }

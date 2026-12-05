@@ -3,6 +3,9 @@
 pub mod cache;
 pub mod clock;
 pub mod db;
+pub mod folder_lock;
+pub mod folders;
 pub mod process;
+pub mod project_fs;
 pub mod settings_file;
 pub mod version;

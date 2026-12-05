@@ -4,8 +4,10 @@ import type { Args, Command, Result } from "./commands";
 import type { AppError } from "./generated/AppError";
 import type { Capabilities } from "./generated/Capabilities";
 import type { EventEnvelope } from "./generated/EventEnvelope";
+import type { ProjectSummary } from "./generated/ProjectSummary";
 import type { Settings } from "./generated/Settings";
 import type { ToolchainReport } from "./generated/ToolchainReport";
+import type { WorkspaceState } from "./generated/WorkspaceState";
 import { isSettings } from "./validate";
 
 export type Handlers = { [C in Command]: (args: Args<C>) => Result<C> | Promise<Result<C>> };
@@ -62,7 +64,93 @@ export function defaultHandlers(): Handlers {
     trust.set(id, t);
     return t;
   };
+  // Workspace: the "native dialogs" pick the next folder in MockFolders (tests can override handlers).
+  type MockProject = ProjectSummary & { main: string | null; candidates: string[] };
+  const projects = new Map<string, MockProject>();
+  let open: string | null = null;
+  let counter = 0;
+  const newId = () => `00000000-0000-4000-8000-${String(++counter).padStart(12, "0")}`;
+  const state = (p: MockProject, trustPrompt: boolean): WorkspaceState => {
+    const t = project(p.id);
+    p.trusted = t.trusted;
+    const { main, candidates, ...summary } = p;
+    return {
+      project: { ...summary },
+      mainDocument: main,
+      candidates: main ? [] : candidates,
+      trustPrompt,
+      capabilities: caps(t),
+    };
+  };
+  const notFound = (): AppError => ({ code: "NOT_FOUND", messageKey: "error.folderNotFound", retryable: false });
   return {
+    project_list: () => [...projects.values()].map(({ main: _m, candidates: _c, ...s }) => s).reverse(),
+    project_open_dialog: () => {
+      const p: MockProject = {
+        id: newId(),
+        displayName: "Demo",
+        rootPath: "/Users/demo/Demo",
+        lastOpenedAt: "2026-12-05T10:00:00Z",
+        trusted: false,
+        missing: false,
+        main: "main.tex",
+        candidates: [],
+      };
+      projects.set(p.id, p);
+      open = p.id;
+      return state(p, true);
+    },
+    project_open_recent: ({ projectId }) => {
+      const p = projects.get(projectId);
+      if (!p) throw notFound();
+      if (p.missing) throw notFound();
+      open = p.id;
+      return state(p, false);
+    },
+    project_create_dialog: ({ input }) => {
+      const p: MockProject = {
+        id: newId(),
+        displayName: input.title || "Untitled",
+        rootPath: `/Users/demo/${input.title || "Untitled"}`,
+        lastOpenedAt: "2026-12-05T10:00:00Z",
+        trusted: true,
+        missing: false,
+        main: "main.tex",
+        candidates: [],
+      };
+      projects.set(p.id, p);
+      project(p.id).trusted = true;
+      open = p.id;
+      return state(p, false);
+    },
+    project_locate_dialog: ({ projectId }) => {
+      const p = projects.get(projectId);
+      if (!p) throw notFound();
+      p.missing = false;
+      p.rootPath = `${p.rootPath} (located)`;
+      const t = project(p.id);
+      t.trusted = false;
+      t.restricted = false;
+      open = p.id;
+      return state(p, true);
+    },
+    project_set_main_document: ({ input }) => {
+      const p = projects.get(input.projectId);
+      if (!p) throw notFound();
+      if (!input.path.endsWith(".tex") || input.path.includes("..")) {
+        throw {
+          code: "INVALID_ARGUMENT",
+          messageKey: "error.invalidMainDocument",
+          retryable: false,
+        } satisfies AppError;
+      }
+      p.main = input.path;
+      return state(p, false);
+    },
+    project_close: ({ projectId }) => {
+      if (open === projectId) open = null;
+      return null;
+    },
     toolchain_detect: () => report(),
     toolchain_set_path: ({ input }) => {
       if (input.path !== null && !input.path.startsWith("/")) throw invalid("path", "must be an absolute path");

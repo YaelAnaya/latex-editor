@@ -89,3 +89,47 @@ pub trait ToolchainConfig: Send + Sync {
     fn texbin(&self) -> Result<Option<String>, AppErrorKind>;
     fn set_texbin(&self, dir: Option<&str>) -> Result<(), AppErrorKind>;
 }
+
+/// Port: the active Main Document per Project (relative `.tex` path).
+pub trait MainDocumentRepository: Send + Sync {
+    fn get(&self, id: &ProjectId) -> Result<Option<String>, AppErrorKind>;
+    fn set(&self, id: &ProjectId, rel: Option<&str>) -> Result<(), AppErrorKind>;
+}
+
+/// Port: new UUIDs (v4, lowercase canonical).
+pub trait IdGenerator: Send + Sync {
+    fn new_id(&self) -> String;
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FolderError {
+    NotFound,
+    NotADirectory,
+    Io(String),
+}
+
+/// Port: what the workspace needs from Project Folders on disk.
+pub trait ProjectFolders: Send + Sync {
+    /// Stable identity (device + inode on Unix) for `project.root_key`.
+    fn key(&self, path: &std::path::Path) -> Result<String, FolderError>;
+    fn exists(&self, path: &std::path::Path) -> bool;
+    /// True if the folder has nothing but OS metadata files (`.DS_Store`…).
+    fn is_empty(&self, path: &std::path::Path) -> Result<bool, FolderError>;
+    /// Writes new files only (never overwrites), through the path policy.
+    fn write_new(
+        &self,
+        path: &std::path::Path,
+        files: &[(&str, String)],
+    ) -> Result<(), FolderError>;
+    /// `.tex` files that look like Main Documents (`\documentclass`).
+    fn main_candidates(&self, path: &std::path::Path) -> Result<Vec<String>, FolderError>;
+    fn is_file(&self, path: &std::path::Path, rel: &str) -> bool;
+}
+
+/// Port: the per-folder lock; the returned guard holds it until dropped.
+pub trait FolderLocks: Send + Sync {
+    fn acquire(&self, key: &str) -> Result<Box<dyn std::any::Any + Send>, LockHeld>;
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LockHeld;

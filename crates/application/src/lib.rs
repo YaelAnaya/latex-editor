@@ -7,3 +7,4 @@ pub mod ports;
 pub mod settings;
 pub mod toolchain;
 pub mod trust;
+pub mod workspace;

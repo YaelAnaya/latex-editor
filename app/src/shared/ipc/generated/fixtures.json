@@ -28,8 +28,21 @@
     "toolchain_detect",
     "toolchain_set_path",
     "project_capabilities",
-    "project_set_trust"
+    "project_set_trust",
+    "project_list",
+    "project_open_dialog",
+    "project_open_recent",
+    "project_create_dialog",
+    "project_locate_dialog",
+    "project_set_main_document",
+    "project_close"
   ],
+  "createProjectInput": {
+    "bibliography": true,
+    "git": false,
+    "language": "es",
+    "title": "Mi tesis"
+  },
   "logEvent": {
     "emittedAt": "2026-12-05T10:00:00Z",
     "payload": {
@@ -74,5 +87,27 @@
         "state": "invalid"
       }
     ]
+  },
+  "workspaceState": {
+    "candidates": [
+      "slides.tex",
+      "thesis.tex"
+    ],
+    "capabilities": {
+      "build": false,
+      "git": false,
+      "shellEscape": null,
+      "texlabPath": false
+    },
+    "mainDocument": null,
+    "project": {
+      "displayName": "Tésis",
+      "id": "4b0c4c1e-8f4e-4d38-9d43-1f7a1a2b3c4d",
+      "lastOpenedAt": "2026-12-05T10:00:00Z",
+      "missing": false,
+      "rootPath": "/Users/me/Tésis",
+      "trusted": false
+    },
+    "trustPrompt": true
   }
 }
