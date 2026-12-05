@@ -1,0 +1,231 @@
+# Backend Schema
+
+**Version:** 0.1.0 · **Contract:** local Tauri IPC, not an HTTP API. Executable reference DDL for SQLite (to be integrated through Rust migrations).
+
+## 1. Data ownership
+
+| Data | Owner | Persistence |
+|---|---|---|
+| LaTeX files, BibTeX, assets | User / filesystem | Project Folder |
+| Buffer, undo, active selection | CodeMirror | Memory; Recovery Draft for recovery |
+| Projects, preferences, tabs, Recovery Drafts | Rust / SQLite | appData/workspace.sqlite3 |
+| Build, logs, PDF, SyncTeX, manifest | Rust | appCache/projects/<projectId>/main/<mainKey>/ (src and out persistent, ADR-0012) and appCache/projects/<projectId>/artifacts/<buildId>/ |
+| Processes, requests, queue | Rust | Memory; abandoned jobs marked at startup |
+| Git | Git repository | Local `.git`; never duplicate the index/commits in SQLite |
+| Bibliography/outline/diagnostics | LSP or parser / build | Derived in-memory indexes; not authoritative entities |
+
+One DB per OS user, WAL, `foreign_keys=ON` on every connection, `busy_timeout=5000`, transactions for session mutations. Serialized writer, bounded reads. The appData path is private; Recovery Drafts contain potentially sensitive text and are not encrypted by default (account/OS protection). The user can clear recovery data; it is not synced. UTC ISO 8601 for dates, UUID text, hex SHA-256 hashes. `schema_version` via `PRAGMA user_version`, ordered migrations and a prior backup if destructive.
+
+## 2. Relational model
+
+```mermaid
+erDiagram
+  PROJECT ||--o| PROJECT_SETTINGS : configures
+  PROJECT ||--o| SESSION : remembers
+  SESSION ||--o{ SESSION_TAB : contains
+  PROJECT ||--o{ DRAFT : recovers
+  PROJECT ||--o{ BUILD : produces
+  BUILD ||--o| ARTIFACT : owns
+  PROJECT ||--o{ LAST_GOOD_ARTIFACT : points_to_per_main_document
+  ARTIFACT ||--o| LAST_GOOD_ARTIFACT : selected
+```
+
+`project.root_key` is a canonical key normalized according to OS/volume rules, not simply a universal lowercase. `relative_path` is UTF-8 with `/` and invariants validated in the domain. If a path is not representable, show a non-destructive error. SQLite does not replace filesystem validation. Never store passwords.
+
+```sql
+PRAGMA foreign_keys = ON;
+CREATE TABLE project (
+  id TEXT PRIMARY KEY NOT NULL,
+  root_path TEXT NOT NULL,
+  root_key TEXT NOT NULL UNIQUE,
+  display_name TEXT NOT NULL,
+  trusted INTEGER NOT NULL DEFAULT 0 CHECK (trusted IN (0,1)),
+  created_at TEXT NOT NULL,
+  last_opened_at TEXT NOT NULL
+);
+CREATE TABLE project_settings (
+  project_id TEXT PRIMARY KEY REFERENCES project(id) ON DELETE CASCADE,
+  root_tex TEXT,
+  engine TEXT NOT NULL DEFAULT 'pdflatex' CHECK (engine IN ('pdflatex','xelatex','lualatex')),
+  auto_build INTEGER NOT NULL DEFAULT 1 CHECK (auto_build IN (0,1)), -- effective only with Trust
+  auto_save INTEGER NOT NULL DEFAULT 0 CHECK (auto_save IN (0,1)),
+  debounce_ms INTEGER NOT NULL DEFAULT 800 CHECK (debounce_ms BETWEEN 300 AND 3000),
+  timeout_seconds INTEGER NOT NULL DEFAULT 120 CHECK (timeout_seconds BETWEEN 30 AND 600),
+  shell_escape TEXT NOT NULL DEFAULT 'off' CHECK (shell_escape IN ('off','restricted'))
+);
+CREATE TABLE app_setting (
+  key TEXT PRIMARY KEY NOT NULL,
+  value_json TEXT NOT NULL CHECK (json_valid(value_json)),
+  updated_at TEXT NOT NULL
+);
+CREATE TABLE session (
+  project_id TEXT PRIMARY KEY REFERENCES project(id) ON DELETE CASCADE,
+  active_path TEXT,
+  layout_json TEXT NOT NULL CHECK (json_valid(layout_json)),
+  viewer_json TEXT NOT NULL CHECK (json_valid(viewer_json)),
+  updated_at TEXT NOT NULL
+);
+CREATE TABLE session_tab (
+  project_id TEXT NOT NULL REFERENCES session(project_id) ON DELETE CASCADE,
+  relative_path TEXT NOT NULL,
+  tab_order INTEGER NOT NULL CHECK (tab_order >= 0),
+  cursor_line INTEGER NOT NULL CHECK (cursor_line >= 0),
+  cursor_character INTEGER NOT NULL CHECK (cursor_character >= 0),
+  scroll_top REAL NOT NULL DEFAULT 0 CHECK (scroll_top >= 0),
+  PRIMARY KEY (project_id, relative_path),
+  UNIQUE (project_id, tab_order)
+);
+CREATE TABLE draft (
+  project_id TEXT NOT NULL REFERENCES project(id) ON DELETE CASCADE,
+  relative_path TEXT NOT NULL,
+  base_hash TEXT,
+  content TEXT NOT NULL,
+  eol TEXT NOT NULL CHECK (eol IN ('LF','CRLF','MIXED')),
+  bom INTEGER NOT NULL CHECK (bom IN (0,1)),
+  editor_generation TEXT NOT NULL,
+  buffer_version INTEGER NOT NULL CHECK (buffer_version >= 0),
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (project_id, relative_path)
+);
+CREATE TABLE build (
+  id TEXT PRIMARY KEY NOT NULL,
+  project_id TEXT NOT NULL REFERENCES project(id) ON DELETE CASCADE,
+  root_tex TEXT NOT NULL,
+  engine TEXT NOT NULL CHECK (engine IN ('pdflatex','xelatex','lualatex')),
+  trigger TEXT NOT NULL CHECK (trigger IN ('manual','auto')),
+  status TEXT NOT NULL CHECK (status IN ('preparing','running','validating','succeeded','failed','canceled','interrupted')),
+  started_at TEXT NOT NULL,
+  finished_at TEXT,
+  exit_code INTEGER,
+  error_code TEXT,
+  manifest_key TEXT,
+  log_key TEXT,
+  log_truncated INTEGER NOT NULL DEFAULT 0 CHECK (log_truncated IN (0,1)),
+  UNIQUE (project_id, id)
+);
+CREATE INDEX idx_build_recent ON build(project_id, started_at DESC);
+CREATE TABLE artifact (
+  id TEXT PRIMARY KEY NOT NULL,
+  project_id TEXT NOT NULL,
+  build_id TEXT NOT NULL UNIQUE,
+  pdf_key TEXT NOT NULL,
+  synctex_key TEXT,
+  pdf_sha256 TEXT NOT NULL,
+  byte_length INTEGER NOT NULL CHECK (byte_length > 0),
+  viewer_validated INTEGER NOT NULL DEFAULT 0 CHECK (viewer_validated IN (0,1)),
+  created_at TEXT NOT NULL,
+  UNIQUE (project_id, id),
+  FOREIGN KEY (project_id,build_id) REFERENCES build(project_id,id) ON DELETE CASCADE
+);
+CREATE TABLE last_good_artifact (
+  project_id TEXT NOT NULL REFERENCES project(id) ON DELETE CASCADE,
+  root_tex TEXT NOT NULL,
+  artifact_id TEXT NOT NULL,
+  PRIMARY KEY (project_id, root_tex),
+  FOREIGN KEY (project_id,artifact_id) REFERENCES artifact(project_id,id) ON DELETE CASCADE
+);
+```
+
+Additional application invariants: `last_good_artifact` points only to a validated Artifact from a successful Build; promote all three states in a single transaction after `artifact_ack`; a transaction does not make cache/disk files atomic, so validate existence at startup and clean up orphaned metadata. `draft.base_hash=NULL` represents a file that does not exist yet; the generation identifies the editor session and prevents accidental deletion by a reused version. Retention: last 3 Builds + the Last Good Artifact of each Main Document + candidate, TRD quota; when removing a Project from recents, ask for confirmation if there are Recovery Drafts and do not touch the source directory. Cache keys are opaque and derived from IDs, not paths accepted from the UI. `canceling/queued` are runtime states, not durable states. `project_settings.root_tex` is the active Main Document; `last_good_artifact.root_tex` must match the `build.root_tex` of the Artifact. `session.viewer_json` is a map per Main Document (`{[rootTex]: {page, offset, zoom}}`). When a moved Project Folder is relocated via "Locate", `root_path`/`root_key` are updated while keeping `id`, and `trusted = 0` is set; a Project created from a template is inserted with `trusted = 1`. `shell_escape = 'restricted'` is effective only with `trusted = 1`.
+
+## 3. Shared contracts (illustrative TypeScript)
+
+Generate types from Rust DTOs (`serde` camelCase + a codegen tool to be validated, e.g. ts-rs), and check for drift in CI. JSON for metadata; binary for PDF. The following interfaces are the contract specification; they are not implementation files.
+
+```ts
+type ProjectId = string; type BuildId = string; type ArtifactId = string;
+type RelativePath = string; type Hash = string;
+type Engine = 'pdflatex' | 'xelatex' | 'lualatex';
+type Position = { line: number; character: number }; // UTF-16, 0-based
+type Range = { start: Position; end: Position }; // end exclusive
+type DocumentVersion = { generation: string; version: number };
+type Location = { path: RelativePath; range: Range };
+type ErrorCode = 'INVALID_ARGUMENT' | 'PATH_DENIED' | 'NOT_FOUND' |
+  'PROJECT_BUSY' | 'NOT_TRUSTED' | 'TOOL_MISSING' | 'TOOL_FAILED' |
+  'CONFLICT' | 'IO_ERROR' | 'ENCODING_UNSUPPORTED' | 'LIMIT_EXCEEDED' |
+  'TIMEOUT' | 'CANCELED' | 'LSP_UNAVAILABLE' | 'STALE_VERSION' |
+  'SYNC_UNAVAILABLE' | 'ARTIFACT_INVALID' | 'GIT_RESTRICTED' | 'INTERNAL';
+type AppError = { code: ErrorCode; messageKey: string; retryable: boolean;
+  details?: Record<string, string | number | boolean> };
+interface DocumentSnapshot {
+  path: RelativePath; text: string; diskHash: Hash; eol: 'LF'|'CRLF'|'MIXED'; bom: boolean;
+  readOnly?: 'non-utf8' | 'symlink'; // non-utf8: text is a decoded view, not editable
+}
+interface SaveInput {
+  projectId: ProjectId; path: RelativePath; text: string;
+  expectedDiskHash: Hash | null; buffer: DocumentVersion;
+  eol: 'LF'|'CRLF'|'MIXED'; bom: boolean;
+}
+interface SaveResult { path: RelativePath; diskHash: Hash; buffer: DocumentVersion }
+interface Diagnostic {
+  id: string; source: 'lsp'|'build'; severity: 'error'|'warning'|'info'|'hint';
+  message: string; code?: string; location?: Location;
+  buildId?: BuildId; buffer?: DocumentVersion; stale: boolean;
+}
+interface Artifact {
+  id: ArtifactId; buildId: BuildId; byteLength: number;
+  hasSyncTex: boolean; viewerValidated: boolean; stale: boolean;
+}
+interface SyncBox { page: number; x: number; y: number; width: number; height: number }
+// page 1-based; geometry in canonical unrotated page coordinates (top-left, points).
+interface BuildRequest { projectId: ProjectId; trigger: 'manual'|'auto'; requestId: string;
+  activePath?: RelativePath } // backend resolves the Main Document via `% !TEX root` of activePath
+interface TableModel {
+  cells: { value: string; mode: 'text'|'raw' }[][];
+  alignments: ('l'|'c'|'r')[]; header: boolean;
+  style: 'plain'|'grid'|'booktabs'; wrapper: 'tabular'|'table';
+  caption?: string; label?: string;
+}
+```
+
+Tauri `invoke` resolves a DTO or rejects with `AppError`; do not wrap success and error twice. Do not expose Rust exceptions or raw commands. Every scoped command requires an active `projectId` and verifies Trust when it runs processes. Saving/reopening after conflicts requires an explicit updated hash; no generalized `force=true`.
+
+## 4. IPC command inventory
+
+| Module | Command | Additional input / output |
+|---|---|---|
+| Toolchain | `toolchain_detect`, `toolchain_set_path` | tool, selected path; version/test/status results |
+| Workspace | `project_list`, `project_create`, `project_open`, `project_close` | native selection, template/Main Document; ProjectSummary / WorkspaceState |
+| Workspace | `project_set_trust`, `project_update_settings` | trusted boolean, settings patch; updated settings |
+| Files | `fs_list`, `fs_read_text` | relative path; FileNode[] / DocumentSnapshot |
+| Files | `fs_create`, `fs_rename`, `fs_delete` | path, kind, newPath if applicable, UI confirmation; operation result |
+| Files | `fs_convert_utf8` | path, detected source encoding, UI confirmation; DocumentSnapshot |
+| Files | `fs_save`, `fs_save_all` | SaveInput / SaveInput[]; per-file result or error |
+| Session | `session_get`, `session_put` | layout, tabs, viewer; persisted snapshot |
+| Session | `draft_put`, `draft_list`, `draft_discard` | generation/revision/base hash/text; ACK/list |
+| Language | `lsp_start`, `lsp_stop`, `lsp_restart` | state and capabilities |
+| Language | `lsp_open`, `lsp_change`, `lsp_save`, `lsp_close` | path, version, text/edits; ACK |
+| Language | `lsp_complete`, `lsp_hover`, `lsp_definition`, `lsp_references`, `lsp_symbols` | path, version, position depending on method, requestId; typed DTO and version |
+| Language | `lsp_cancel` | requestId; ACK |
+| Build | `build_request`, `build_cancel`, `build_status`, `build_logs` | trigger/requestId, buildId, log cursor; accepted/queued, status, bounded chunk |
+| PDF | `artifact_get`, `artifact_read_pdf`, `artifact_ack`, `artifact_export` | artifactId, valid/invalid ACK, native destination; metadata/binary |
+| Sync | `sync_forward`, `sync_inverse` | artifactId, path/position or page/x/y, current hash; SyncBox[] / Location[] |
+| Bibliography | `bib_list`, `bib_validate_entry` | filter, key/type/fields, buffer versions; entries/errors/generated code |
+| Git | `git_status`, `git_init`, `git_diff`, `git_stage`, `git_unstage`, `git_commit`, `git_history` | paths/side/message/expected index fingerprint; status/diff/commit summary |
+| Settings | `settings_get`, `settings_update` | whitelisted patch; settings |
+| Updates | `update_check`, `update_install` | — / version; availability, verified signature (the only network call, ADR-0016) |
+
+Bibliography: the buffer index is updated by document commands even if the LSP is disabled (the `lsp_open/change` adapter does not run a process when disabled, it only syncs the volatile model; consider renaming to `document_*` in a spike). Generating entries does not write to disk; the frontend applies the edit and persists it via fs_save. Builders are pure frontend functions and do not require native commands. The PDF ack verifies identity and that the candidate is still active; the backend independently validates existence/hash and does not trust the ack for permissions.
+
+## 5. Events and concurrency
+
+Events `workspace://fs-changed`, `workspace://lsp-state`, `workspace://diagnostics`, `workspace://build-state`, `workspace://artifact-candidate`, `workspace://artifact-ready`, `workspace://git-changed`. Payload envelope `{projectId, workspaceGeneration, sequence, emittedAt, payload}`; build events carry buildId, diagnostics carry path/version. `sequence` is monotonic per stream/generation; on detecting a gap, refresh the snapshot. High-frequency logs go through a Tauri Channel associated with buildId `{stream, offset, text, truncated}` with a bounded buffer; `build_logs` allows resuming. Subscribe before requesting the snapshot; reconcile by sequence. Unsubscribe on close and reject events from a previous workspace. Do not use broadcast for sensitive text if there are additional windows. States are derived from the backend, not optimistic for build/Git/save. Serialize per document and mutating operations; locks are not held while waiting on the UI. `git_commit` checks the index fingerprint before executing to avoid committing staged changes different from those reviewed; a residual external race is reported. Event handlers must not trigger save loops.
+
+## 6. Build manifest and cache
+
+```json
+{
+  "schemaVersion": 1,
+  "buildId": "<uuid>",
+  "projectId": "<uuid>",
+  "rootTex": "main.tex",
+  "engine": "pdflatex",
+  "shellEscape": "off",
+  "entries": [ { "path": "main.tex", "sha256": "<64 hex>" } ],
+  "snapshotRootKey": "src",
+  "outputRootKey": "out",
+  "tools": { "latexmk": "<version>", "engine": "<version>" }
+}
+```
+
+Private JSON record generated by the backend; do not accept a user-supplied manifest. Map the absolute SyncTeX path to a relative path only if it falls within the registered snapshot. Keep the PDF and sync pair immutable. Startup: mark preparing/running/validating Builds as interrupted, clean up temporaries only if there is no live instance that owns them; restore the Last Good Artifact if one exists and re-validate the PDF, do not rebuild automatically. Export only the selected PDF through a dialog and with overwrite confirmation. Schema migrations and fixtures are tested before implementing business logic.

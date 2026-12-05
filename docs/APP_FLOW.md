@@ -1,0 +1,121 @@
+# App Flow
+
+**Version:** 0.1.0 · **Principle:** one active Workspace, navigation oriented around files and tasks, not administrative pages.
+
+## 1. Navigation map
+
+```mermaid
+flowchart TD
+  Start[Start] --> Recover{Recoverable session?}
+  Recover -->|Yes| Recovery[Review recovery]
+  Recover -->|No| Welcome[Welcome / recents]
+  Recovery -->|Restore| Work[Workspace]
+  Recovery -->|Later| Welcome
+  Welcome --> New[Create Project]
+  Welcome --> Open[Open folder / recent]
+  Welcome --> Settings[Settings]
+  New -->|Born with Trust| Work
+  Open --> Root[Validate Main Document]
+  Root --> Trust[Project Trust]
+  Trust --> Work
+  Work --> Explorer[Explorer / tabs]
+  Work --> Outline[Outline]
+  Work --> Bib[Bibliography]
+  Work --> Git[Source control]
+  Work --> PDF[PDF preview]
+  Work --> Problems[Problems / Build log]
+  Work --> Eq[Equation builder]
+  Work --> Tbl[Table builder]
+  Work --> Settings
+  Settings -->|Back| Work
+  Work -->|Close / switch| Close[Resolve changes and Build]
+  Close --> Welcome
+```
+
+SPA routes: `/` welcome, `/workspace/:projectId`, `/settings` (returns to the previous context). The settings view opened from welcome returns to welcome. Side panels, bottom panel, tabs, and builders are Workspace state; they do not change the URL. Code navigation has its own location stack (not browser history). Dialogs are triggered only by an action or a conflict; if they do not block a task, prefer inline banners. Single-instance app: relaunching it focuses the existing window; opening another Project goes through the close flow. Bibliography, Source Control, and builders are v1.1 (ADR-0014).
+
+## 2. First launch and toolchain
+
+1. Show Welcome with Create Project, Open folder, recents, and tool status. Detect binaries in the background; do not force installing TeX before writing.
+2. If a dependency is missing, show a card with the tool, its purpose, the official installation instructions, an executable path selector, and Revalidate. Do not run automatic installation.
+3. Create Project: choose a new/empty folder, name, minimal article template with `babel` for the UI language (option to add bibliography and Git). The created Project is born with Trust and does not show a trust dialog. Summary before writing. If it already contains files, offer to open the existing one or choose another folder; do not overwrite.
+4. Open: native dialog, validate accessibility, detect `main.tex`/candidates. If there is no candidate, allow editing and ask to select/create a Main Document before building. If there are several, choose explicitly.
+5. Trust: dialog with the Project Folder path and consequences. "Trust and enable tools" or "Open for editing only". Change Trust from the Project settings. If rejected, keep the editor, language assistance, and builders; disable Build and Git with an explanation (ADR-0011).
+6. Enter the Workspace; open the Main Document if it exists; restore valid panels and tabs. LSP starts in the background (restricted, with or without Trust). Show "Preparing assistance" without blocking the keyboard.
+
+## 3. Everyday editing (FR-01–05, FR-10)
+
+- Explorer: click opens a file, double click is not a requirement; context menu New file/folder, Rename, Delete, and Reveal. Delete confirms the list of affected items; if there are unsaved changes, resolve them first. Do not automate changes to `\input` or includes; warn on rename.
+- Tabs: dirty indicator, close, optional pin outside the MVP; switching preserves cursor/scroll/undo. Ctrl/Cmd+S saves; Ctrl/Cmd+Shift+S saves all. Closing a dirty tab offers Save / Discard / Cancel; save errors keep the tab.
+- Autocompletion on typing in context or Ctrl/Cmd+Space; the list shows type/symbol and detail, Enter/Tab accepts, Escape cancels. The hover tooltip does not steal focus and has a keyboard equivalent.
+- Go to definition with F12/menu; references with Shift+F12 → results panel grouped by file; choosing a result navigates, back/forward history. If there are no results, a neutral message.
+- Outline: symbol hierarchy of the active file; click jumps and temporarily highlights; updates on tab change; does not list the whole Project if only local symbols exist. If there is no semantic support, show a limited structure or an unavailable state.
+
+## 4. Build and fixing (FR-06–09)
+
+```mermaid
+flowchart TD
+  Edit[Edit files] --> Save[Save]
+  Save -->|Conflict/error| Resolve[Resolve and retry]
+  Resolve --> Save
+  Save -->|Auto enabled / manual| Queue[Enqueue Main Document Build]
+  Queue --> Check{Tools and Trust OK?}
+  Check -->|No| Setup[Explain / configure]
+  Check -->|Yes| Build[Prepare snapshot and build]
+  Build -->|Cancel| Cancel[Keep last PDF]
+  Build -->|Fails| Fail[Problems + logs + last PDF]
+  Fail --> Jump[Go to diagnostic]
+  Jump --> Edit
+  Build -->|Success| Load[Validate candidate PDF]
+  Load -->|Error| Fail
+  Load -->|Valid| Preview[Update PDF and SyncTeX]
+  Preview -->|Alt+Click / sync| Edit
+```
+
+Build toolbar: Main Document selector, engine in Project settings, Build button, Auto toggle (enabled by default with Trust), Cancel visible when busy. Build resolves the Main Document: the active file's `% !TEX root` takes precedence and visibly makes it the active one (selector and PDF); without a comment, the active one. Each Main Document keeps its Last Good Artifact and viewer state. Manual saves changes first; if saving fails it does not run. Auto after save with debounce; during a Build it shows a new pending request. The log opens on action or on failure, and keeps its height and filters. Problems shows counters, type, location, and message; if the location does not exist, do not simulate a link. On failure, the previous PDF is visible with the banner "Result of the last successful build" and a timestamp; if there is no previous one, an empty state with Go to Problems. Show process and duration, not a fake percentage. On a successful Build, preserve zoom/page within limits. Sync forward from the cursor via a toolbar/menu action; inverse via Alt+Click or an accessible action for the selected point in the PDF. If the source changed, offer Rebuild; with no match, state it explicitly.
+
+## 5. Bibliography and builders (FR-11/13/15) — v1.1
+
+**Bibliography:** side icon → indexed list and search → select an entry → Open source or Insert citation → select the command and confirm the destination at the editor cursor. Add entry → choose a `.bib` from the Bibliography Set or create and link one (warn about the required preamble line; it is not inserted automatically) → type + basic fields + key → validate duplicates and show the code → insert into the `.bib` buffer → save. If there is no active `.tex` editor, ask to choose a destination. Do not modify the preamble or add packages by surprise.
+
+**Equation (insertion only):** cursor in `.tex` → Insert > Equation → MathLive dialog with symbols and code preview → choose inline/display/equation → confirm → validate anchor → insert as a single transaction → return to the editor. Escape/Cancel applies no changes; if the buffer changed, choose a new location or cancel.
+
+**Table:** cursor → Insert > Table → choose dimensions (default 3×3) → edit cells, header, alignment, style, optional caption/label → LaTeX preview and package requirements → Insert → same anchor validation. If dimensions are reduced while there is data, confirm the loss in a dialog. Do not attempt to import an arbitrary selection. Ctrl/Cmd+Z reverts the entire insertion.
+
+## 6. Local Git (FR-14) — v1.1
+
+Source Control icon → if Git is missing, setup; with no repo, Initialize CTA (confirmation and optional, reviewable `.gitignore` file); parent repo detected: operate scoped to the Project Folder, indicate the scope, and block commit if there are staged changes outside it; valid repo, branch, and staged/unstaged/untracked/conflict groups. Select a file → diff of disk vs index/HEAD depending on the group. If dirty, indicator "Unsaved changes not included" and Save. Explicit per-file stage/unstage. Commit → review staged, validate message and identity → confirm → refresh status/history. Conflicts/detached/merge in progress: show state, restrict commit per the TRD; manual resolution is outside the MVP. No pull/push buttons.
+
+## 7. Closing, switching Projects, and recovery (FR-12)
+
+```mermaid
+flowchart TD
+  Close[Close / switch Project] --> Dirty{Dirty buffers?}
+  Dirty -->|Yes| Ask[Save / discard / cancel]
+  Ask -->|Save| Save[Save all]
+  Save -->|Fails| Work[Stay in Workspace]
+  Ask -->|Cancel| Work
+  Ask -->|Discard confirmed| Active{Active Build?}
+  Save -->|OK| Active
+  Dirty -->|No| Active
+  Active -->|Yes| Stop[Cancel Build and close / keep editing]
+  Stop -->|Keep editing| Work
+  Stop -->|Cancel Build| Persist[Persist session + stop LSP]
+  Active -->|No| Persist
+  Persist -->|OK| Exit[Close / welcome]
+  Persist -->|Error| Work
+```
+
+On restart after a crash: list Recovery Drafts, compare base hash with disk. Match → restore as a dirty buffer; differs → show diff and choose to recover the copy, reload from disk, or postpone; deleted file → restore as a buffer at a new path with a choice. Discarding requires confirmation. Postponing does not delete the Recovery Draft. If the Project Folder was moved or does not exist, offer "Locate": it keeps the same Project (session, Recovery Drafts, Artifacts, settings) and resets Trust. Opening it via "Open folder" creates a new Project; the previous one remains as a "not found" recent.
+
+## 8. UI state matrix
+
+| Area | Essential states | Error response |
+|---|---|---|
+| Project | loading / open / missing / read-only / conflict | Return to welcome, relocate, resolve |
+| Buffer | clean / dirty / saving / conflict / missing / read-only (non-UTF-8) | Preserve text, retry or save a copy |
+| LSP | starting / ready / degraded / failed / disabled | Keep editing, retry or enable Trust |
+| Build | idle / preparing / running / queued / canceling / failed / succeeded | Logs and contextual action, last PDF |
+| PDF | empty / loading / ready / stale / invalid | Retry, rebuild, keep previous |
+| Git | unavailable / no repo / ready / busy / restricted / error | Configure, refresh, review restrictions |
+| Builder | editing / invalid / anchor changed / inserting | Fix, relocate, or cancel without loss |
