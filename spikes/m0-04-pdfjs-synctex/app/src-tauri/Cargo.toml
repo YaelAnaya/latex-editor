@@ -1,0 +1,22 @@
+[package]
+name = "spike-m0-04"
+version = "0.0.0"
+description = "M0-04 spike app: PDF.js viewer with bidirectional SyncTeX (throwaway)"
+edition = "2021"
+publish = false
+
+[lib]
+name = "spike_m0_04_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+anyhow = "1"
+build-runner = { path = "../../../m0-03-latexmk-build/runner" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+synctex-sync = { path = "../../sync" }
+tauri = { version = "2", features = [] }
+tokio = { version = "1", features = ["sync", "rt-multi-thread"] }

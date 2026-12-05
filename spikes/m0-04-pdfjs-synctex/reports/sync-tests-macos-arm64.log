@@ -1,0 +1,47 @@
+   Compiling synctex-sync v0.0.0 (/Users/yaelito/dev/latex-editor/spikes/m0-04-pdfjs-synctex/sync)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.86s
+     Running unittests src/lib.rs (target/debug/build/synctex-sync/410598c999384ffa/out/synctex_sync-410598c999384ffa)
+
+running 3 tests
+test tests::freshness_checks_disk_and_buffer ... ok
+test tests::maps_snapshot_paths_and_refuses_outside ... ok
+test tests::parses_multiple_view_records_and_edit ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/geometry.rs (target/debug/build/synctex-sync/793ce8ff8e589898/out/geometry-793ce8ff8e589898)
+
+running 3 tests
+test forward_then_inverse_returns_the_marker_line ... PROBE pdflatex main.tex MARKALPHA (main.tex:8): view hits=1 page=1 x=141.3 y=102.6 box=[h 70.9, v 104.6, W 453.5, H 8.8] → edit main.tex:8 col=-1 (6/6 ms)
+PROBE pdflatex main.tex MARKBETA (main.tex:12): view hits=1 page=1 x=138.5 y=341.4 box=[h 70.9, v 343.3, W 453.5, H 8.8] → edit main.tex:12 col=-1 (6/6 ms)
+PROBE pdflatex main.tex MARKDELTA (main.tex:17): view hits=1 page=2 x=138.1 y=80.8 box=[h 70.9, v 82.8, W 453.5, H 8.8] → edit main.tex:17 col=-1 (6/6 ms)
+PROBE pdflatex main.tex MARKEPSILON (main.tex:19): view hits=1 page=2 x=85.8 y=92.8 box=[h 70.9, v 94.7, W 453.5, H 8.8] → edit main.tex:19 col=-1 (6/6 ms)
+PROBE pdflatex main.tex MARKGAMMA (capítulos/sección.tex:4): view hits=1 page=1 x=117.5 y=365.3 box=[h 70.9, v 365.3, W 453.5, H 6.9] → edit capítulos/sección.tex:4 col=-1 (6/6 ms)
+PROBE pdflatex cropped.tex MARKCROPA (cropped.tex:6): view hits=1 page=1 x=117.5 y=80.8 box=[h 70.9, v 82.8, W 453.5, H 8.9] → edit cropped.tex:6 col=-1 (6/6 ms)
+PROBE pdflatex cropped.tex MARKCROPB (cropped.tex:10): view hits=1 page=1 x=85.8 y=262.9 box=[h 70.9, v 264.8, W 453.5, H 8.9] → edit cropped.tex:10 col=-1 (6/6 ms)
+PROBE pdflatex rotated.tex MARKROTA (rotated.tex:6): view hits=1 page=1 x=124.8 y=80.8 box=[h 70.9, v 82.8, W 453.5, H 8.9] → edit rotated.tex:6 col=-1 (6/6 ms)
+PROBE pdflatex rotated.tex MARKROTB (rotated.tex:10): view hits=1 page=1 x=85.8 y=234.5 box=[h 70.9, v 236.5, W 453.5, H 8.9] → edit rotated.tex:10 col=-1 (6/6 ms)
+PROBE xelatex main.tex MARKALPHA (main.tex:8): view hits=1 page=1 x=141.3 y=102.6 box=[h 70.9, v 104.6, W 453.5, H 8.8] → edit main.tex:8 col=-1 (5/6 ms)
+PROBE xelatex main.tex MARKBETA (main.tex:12): view hits=1 page=1 x=138.5 y=341.4 box=[h 70.9, v 343.3, W 453.5, H 8.8] → edit main.tex:12 col=-1 (5/6 ms)
+PROBE xelatex main.tex MARKDELTA (main.tex:17): view hits=1 page=2 x=138.1 y=80.8 box=[h 70.9, v 82.8, W 453.5, H 8.8] → edit main.tex:17 col=-1 (6/6 ms)
+PROBE xelatex main.tex MARKEPSILON (main.tex:19): view hits=1 page=2 x=85.8 y=92.8 box=[h 70.9, v 94.7, W 453.5, H 8.8] → edit main.tex:19 col=-1 (6/6 ms)
+PROBE xelatex main.tex MARKGAMMA (capítulos/sección.tex:4): view hits=1 page=1 x=117.5 y=365.3 box=[h 70.9, v 365.3, W 453.5, H 6.9] → edit capítulos/sección.tex:4 col=-1 (6/6 ms)
+PROBE lualatex main.tex MARKALPHA (main.tex:8): view hits=1 page=1 x=141.3 y=102.6 box=[h 70.9, v 104.6, W 453.5, H 8.8] → edit main.tex:8 col=-1 (6/5 ms)
+PROBE lualatex main.tex MARKBETA (main.tex:12): view hits=1 page=1 x=117.5 y=341.4 box=[h 70.9, v 343.3, W 453.5, H 8.8] → edit main.tex:12 col=-1 (6/5 ms)
+PROBE lualatex main.tex MARKDELTA (main.tex:17): view hits=1 page=2 x=138.1 y=80.8 box=[h 70.9, v 82.8, W 453.5, H 8.8] → edit main.tex:17 col=-1 (6/6 ms)
+PROBE lualatex main.tex MARKEPSILON (main.tex:19): view hits=1 page=2 x=314.8 y=92.8 box=[h 70.9, v 94.7, W 453.5, H 8.8] → edit main.tex:19 col=-1 (6/5 ms)
+PROBE lualatex main.tex MARKGAMMA (capítulos/sección.tex:4): view hits=1 page=1 x=117.5 y=365.3 box=[h 70.9, v 365.3, W 453.5, H 6.9] → edit capítulos/sección.tex:4 col=-1 (6/6 ms)
+ok
+test freshness_against_the_artifact_manifest ... PROBE freshness: fresh / buffer-modified / disk-changed detected against manifest main_tex-pdflatex
+ok
+test page_boxes_of_the_fixture ... PROBE page boxes: main media=[0.0, 0.0, 595.2760009765625, 841.8900146484375]; cropped crop=[40.0, 60.0, 530.0, 800.0]; rotated crop=[30.0, 50.0, 560.0, 800.0] rotate=90
+ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.42s
+
+   Doc-tests synctex_sync
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
