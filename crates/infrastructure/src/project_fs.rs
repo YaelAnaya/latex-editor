@@ -18,6 +18,10 @@ pub enum FsError {
     Escape,
     NotFound,
     NotAFile,
+    AlreadyExists,
+    /// The root of the Project Folder itself cannot be renamed or deleted.
+    Root,
+    TooMany,
     Io(String),
 }
 
@@ -34,6 +38,7 @@ fn io(e: std::io::Error) -> FsError {
     }
     match e.kind() {
         std::io::ErrorKind::NotFound => FsError::NotFound,
+        std::io::ErrorKind::AlreadyExists => FsError::AlreadyExists,
         std::io::ErrorKind::PermissionDenied if e.to_string().contains("outside") => {
             FsError::Escape
         }
@@ -56,6 +61,26 @@ pub struct ProjectFs {
 }
 
 static TMP: AtomicU64 = AtomicU64::new(0);
+
+/// One Explorer entry.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Entry {
+    pub name: String,
+    /// Project-relative path.
+    pub path: String,
+    pub kind: Kind,
+}
+
+/// Entries the Explorer never shows: VCS internals, build output, OS metadata.
+pub const HIDDEN: &[&str] = &[
+    ".git",
+    ".hg",
+    ".svn",
+    "_latex-editor-out",
+    ".DS_Store",
+    "Thumbs.db",
+    "desktop.ini",
+];
 
 /// Directories never descended into when scanning a Project.
 pub const SKIP_DIRS: &[&str] = &[".git", ".hg", ".svn", "node_modules", "_latex-editor-out"];
@@ -173,6 +198,155 @@ impl ProjectFs {
         f.write_all(bytes).and_then(|_| f.sync_all()).map_err(io)
     }
 
+    /// Opens a directory of the Project ("" = root) without following symlinks.
+    fn dir(&self, rel: &str) -> Result<Dir, FsError> {
+        if rel.is_empty() {
+            return self.root.try_clone().map_err(io);
+        }
+        let comps = validate(rel).map_err(FsError::Path)?;
+        self.check_dirs(&comps)?;
+        let parent = self.parent_dir(&comps)?;
+        let name = comps[comps.len() - 1];
+        if parent
+            .symlink_metadata(name)
+            .map_err(io)?
+            .file_type()
+            .is_symlink()
+        {
+            return Err(FsError::Symlink);
+        }
+        parent.open_dir_nofollow(name).map_err(io)
+    }
+
+    /// Lazy Explorer listing of one directory: folders first, then files,
+    /// case-insensitive; symlinks listed (non-editable) but never followed.
+    pub fn list_dir(&self, rel: &str) -> Result<Vec<Entry>, FsError> {
+        let dir = self.dir(rel)?;
+        let mut out = Vec::new();
+        for e in dir.entries().map_err(io)? {
+            let e = e.map_err(io)?;
+            let name = e.file_name().to_string_lossy().into_owned();
+            if HIDDEN.contains(&name.as_str()) {
+                continue;
+            }
+            let path = if rel.is_empty() {
+                name.clone()
+            } else {
+                format!("{rel}/{name}")
+            };
+            if validate(&path).is_err() {
+                continue; // names the app could never address (e.g. a trailing space) are not shown
+            }
+            let ft = e.file_type().map_err(io)?;
+            let kind = if ft.is_symlink() {
+                Kind::Symlink
+            } else if ft.is_dir() {
+                Kind::Dir
+            } else if ft.is_file() {
+                Kind::File
+            } else {
+                Kind::Other
+            };
+            out.push(Entry { name, path, kind });
+        }
+        out.sort_by(|a, b| {
+            (a.kind != Kind::Dir, a.name.to_lowercase())
+                .cmp(&(b.kind != Kind::Dir, b.name.to_lowercase()))
+        });
+        Ok(out)
+    }
+
+    pub fn create_dir(&self, rel: &str) -> Result<(), FsError> {
+        let comps = validate(rel).map_err(FsError::Path)?;
+        self.check_dirs(&comps)?;
+        self.parent_dir(&comps)?
+            .create_dir(comps[comps.len() - 1])
+            .map_err(io)
+    }
+
+    /// Renames or moves within the Project. Never replaces an existing target; symlinks are not touched.
+    pub fn rename(&self, from: &str, to: &str) -> Result<(), FsError> {
+        let fc = validate(from).map_err(FsError::Path)?;
+        let tc = validate(to).map_err(FsError::Path)?;
+        self.check_dirs(&fc)?;
+        self.check_dirs(&tc)?;
+        let from_parent = self.parent_dir(&fc)?;
+        let to_parent = self.parent_dir(&tc)?;
+        let (fname, tname) = (fc[fc.len() - 1], tc[tc.len() - 1]);
+        if from_parent
+            .symlink_metadata(fname)
+            .map_err(io)?
+            .file_type()
+            .is_symlink()
+        {
+            return Err(FsError::Symlink);
+        }
+        // Allow a case-only rename of the same entry on case-insensitive volumes.
+        let same_entry = from.eq_ignore_ascii_case(to) && from != to;
+        if !same_entry && to_parent.symlink_metadata(tname).is_ok() {
+            return Err(FsError::AlreadyExists);
+        }
+        if to.starts_with(&format!("{from}/")) {
+            return Err(FsError::Path(PathError::Invalid(
+                "cannot move a folder into itself",
+            )));
+        }
+        from_parent.rename(fname, &to_parent, tname).map_err(io)
+    }
+
+    /// Paths a delete of `rel` would remove (the entry and, for folders, everything inside), capped.
+    pub fn delete_preview(&self, rel: &str, cap: usize) -> Result<Vec<String>, FsError> {
+        let comps = validate(rel).map_err(FsError::Path)?;
+        self.check_dirs(&comps)?;
+        let parent = self.parent_dir(&comps)?;
+        let meta = parent
+            .symlink_metadata(comps[comps.len() - 1])
+            .map_err(io)?;
+        let mut out = vec![rel.to_owned()];
+        if meta.is_dir() {
+            let mut stack = vec![(self.dir(rel)?, rel.to_owned())];
+            while let Some((d, prefix)) = stack.pop() {
+                for e in d.entries().map_err(io)? {
+                    let e = e.map_err(io)?;
+                    let name = e.file_name().to_string_lossy().into_owned();
+                    let path = format!("{prefix}/{name}");
+                    if out.len() >= cap {
+                        return Err(FsError::TooMany);
+                    }
+                    out.push(path.clone());
+                    if e.file_type().map_err(io)?.is_dir() {
+                        stack.push((d.open_dir_nofollow(&name).map_err(io)?, path));
+                    }
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    /// Deletes a file or a folder tree (symlinks inside are removed, never followed).
+    /// `expected` is the count the user confirmed; a different count aborts.
+    pub fn delete(&self, rel: &str, expected: usize, cap: usize) -> Result<usize, FsError> {
+        let now = self.delete_preview(rel, cap)?.len();
+        if now != expected {
+            return Err(FsError::Io(format!(
+                "contents changed since confirmation ({expected} → {now})"
+            )));
+        }
+        let comps = validate(rel).map_err(FsError::Path)?;
+        let parent = self.parent_dir(&comps)?;
+        let name = comps[comps.len() - 1];
+        let meta = parent.symlink_metadata(name).map_err(io)?;
+        if meta.file_type().is_symlink() {
+            return Err(FsError::Symlink);
+        }
+        if meta.is_dir() {
+            parent.remove_dir_all(name).map_err(io)?
+        } else {
+            parent.remove_file(name).map_err(io)?
+        }
+        Ok(now)
+    }
+
     /// Entries of the Project Folder root, without following links.
     pub fn root_entries(&self) -> Result<Vec<(String, Kind)>, FsError> {
         let mut out = Vec::new();
@@ -255,6 +429,140 @@ pub fn folder_key(path: &Path) -> std::io::Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn tree() -> (tempfile::TempDir, ProjectFs) {
+        let tmp = tempfile::tempdir().unwrap();
+        for (p, t) in [
+            ("main.tex", "m"),
+            ("Zeta.tex", "z"),
+            ("capítulos/intro.tex", "i"),
+            ("capítulos/fig/a.png", "png"),
+            (".git/HEAD", "x"),
+            ("_latex-editor-out/main.aux", "x"),
+            ("b dir/x.bib", "b"),
+        ] {
+            let f = tmp.path().join(p);
+            std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+            std::fs::write(f, t).unwrap();
+        }
+        std::os::unix::fs::symlink("/etc", tmp.path().join("etc-link")).unwrap();
+        let fs = ProjectFs::open(tmp.path()).unwrap();
+        (tmp, fs)
+    }
+
+    #[test]
+    fn lists_lazily_hides_internals_and_sorts() {
+        let (_tmp, fs) = tree();
+        let root: Vec<(String, Kind)> = fs
+            .list_dir("")
+            .unwrap()
+            .into_iter()
+            .map(|e| (e.name, e.kind))
+            .collect();
+        assert_eq!(
+            root,
+            [
+                ("b dir".into(), Kind::Dir),
+                ("capítulos".into(), Kind::Dir),
+                ("etc-link".into(), Kind::Symlink),
+                ("main.tex".into(), Kind::File),
+                ("Zeta.tex".into(), Kind::File),
+            ]
+        );
+        let sub: Vec<String> = fs
+            .list_dir("capítulos")
+            .unwrap()
+            .into_iter()
+            .map(|e| e.path)
+            .collect();
+        assert_eq!(sub, ["capítulos/fig", "capítulos/intro.tex"]);
+        assert_eq!(
+            fs.list_dir("etc-link").unwrap_err(),
+            FsError::Symlink,
+            "never descends into a link"
+        );
+        assert!(matches!(fs.list_dir("../"), Err(FsError::Path(_))));
+    }
+
+    #[test]
+    fn create_rename_and_delete_with_preview() {
+        let (tmp, fs) = tree();
+        fs.create_dir("nuevo").unwrap();
+        assert_eq!(fs.create_dir("nuevo").unwrap_err(), FsError::AlreadyExists);
+        fs.create_new("nuevo/notas.tex", b"").unwrap();
+        assert_eq!(
+            fs.rename("main.tex", "Zeta.tex").unwrap_err(),
+            FsError::AlreadyExists,
+            "never replaces"
+        );
+        fs.rename("nuevo/notas.tex", "capítulos/notas.tex").unwrap();
+        assert!(tmp.path().join("capítulos/notas.tex").exists());
+        fs.rename("main.tex", "Main.tex").unwrap();
+        assert!(
+            fs.list_dir("")
+                .unwrap()
+                .iter()
+                .any(|e| e.name == "Main.tex"),
+            "case-only rename"
+        );
+        assert!(matches!(
+            fs.rename("capítulos", "capítulos/sub"),
+            Err(FsError::Path(_))
+        ));
+        assert_eq!(fs.rename("etc-link", "x"), Err(FsError::Symlink));
+
+        let preview = fs.delete_preview("capítulos", 1000).unwrap();
+        assert_eq!(preview.len(), 5, "{preview:?}");
+        std::fs::write(
+            tmp.path().join("capítulos/late.tex"),
+            "added after confirmation",
+        )
+        .unwrap();
+        assert!(
+            fs.delete("capítulos", preview.len(), 1000).is_err(),
+            "contents changed since confirmation"
+        );
+        assert_eq!(fs.delete("capítulos", preview.len() + 1, 1000).unwrap(), 6);
+        assert!(!tmp.path().join("capítulos").exists());
+        assert!(matches!(
+            fs.delete_preview("b dir", 1),
+            Err(FsError::TooMany)
+        ));
+        assert_eq!(fs.delete("etc-link", 1, 10), Err(FsError::Symlink));
+        assert!(std::path::Path::new("/etc").exists());
+    }
+
+    #[test]
+    fn deleting_a_folder_never_follows_symlinks_inside() {
+        let tmp = tempfile::tempdir().unwrap();
+        let outside = tmp.path().join("outside");
+        std::fs::create_dir_all(&outside).unwrap();
+        std::fs::write(outside.join("keep.txt"), "keep").unwrap();
+        let project = tmp.path().join("p");
+        std::fs::create_dir_all(project.join("dir")).unwrap();
+        std::os::unix::fs::symlink(&outside, project.join("dir/link")).unwrap();
+        let fs = ProjectFs::open(&project).unwrap();
+        let n = fs.delete_preview("dir", 100).unwrap().len();
+        fs.delete("dir", n, 100).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(outside.join("keep.txt")).unwrap(),
+            "keep"
+        );
+    }
+
+    #[test]
+    fn listing_1000_files_is_fast() {
+        let tmp = tempfile::tempdir().unwrap();
+        for i in 0..1000 {
+            std::fs::write(tmp.path().join(format!("f{i:04}.tex")), "x").unwrap();
+        }
+        let fs = ProjectFs::open(tmp.path()).unwrap();
+        let t = std::time::Instant::now();
+        assert_eq!(fs.list_dir("").unwrap().len(), 1000);
+        let ms = t.elapsed().as_millis();
+        println!("PROBE list_dir 1000 entries: {ms} ms");
+        assert!(ms < 500, "{ms} ms");
+    }
 
     fn fixture() -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/malicious-path")

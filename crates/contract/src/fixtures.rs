@@ -4,6 +4,10 @@
 use crate::COMMANDS;
 use crate::error::{AppError, DetailValue, ErrorCode};
 use crate::event::{EventEnvelope, LogChunk, LogStream};
+use crate::files::{
+    DeletePreview, FileEntry, FileKind, FsCreateInput, FsDeleteInput, FsPathInput, FsRenameInput,
+    NewEntryKind,
+};
 use crate::settings::{LanguagePreference, Settings, SettingsPatch, ThemePreference};
 use crate::system::{AppInfo, CspViolation};
 use crate::toolchain::{
@@ -98,6 +102,12 @@ fn round_trips_and_writes_fixtures() {
             trust_prompt: true,
             capabilities: Capabilities { build: false, git: false, shell_escape: None, texlab_path: false },
         },
+        "fileEntries": [
+            FileEntry { name: "capítulos".into(), path: "capítulos".into(), kind: FileKind::Dir },
+            FileEntry { name: "main.tex".into(), path: "main.tex".into(), kind: FileKind::File },
+            FileEntry { name: "link".into(), path: "link".into(), kind: FileKind::Symlink },
+        ],
+        "deletePreview": DeletePreview { paths: vec!["capítulos".into(), "capítulos/intro.tex".into()], total: 2 },
         "createProjectInput": CreateProjectInput { title: "Mi tesis".into(), language: TemplateLanguage::Es, bibliography: true, git: false },
         "projectSetTrust": ProjectSetTrust { project_id: "4b0c4c1e-8f4e-4d38-9d43-1f7a1a2b3c4d".into(), change: TrustChange::EnableRestrictedShellEscape, confirmed: true },
     });
@@ -147,6 +157,29 @@ fn command_inputs_have_no_process_fields() {
         serde_json::to_value(SetMainDocumentInput {
             project_id: "p".into(),
             path: "main.tex".into(),
+        })
+        .unwrap(),
+        serde_json::to_value(FsPathInput {
+            project_id: "p".into(),
+            path: "a.tex".into(),
+        })
+        .unwrap(),
+        serde_json::to_value(FsCreateInput {
+            project_id: "p".into(),
+            path: "a.tex".into(),
+            kind: NewEntryKind::File,
+        })
+        .unwrap(),
+        serde_json::to_value(FsRenameInput {
+            project_id: "p".into(),
+            from: "a".into(),
+            to: "b".into(),
+        })
+        .unwrap(),
+        serde_json::to_value(FsDeleteInput {
+            project_id: "p".into(),
+            path: "a".into(),
+            expected_entries: 1,
         })
         .unwrap(),
     ];

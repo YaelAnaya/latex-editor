@@ -4,6 +4,7 @@
 
 pub mod error;
 pub mod event;
+pub mod files;
 pub mod settings;
 pub mod system;
 pub mod toolchain;
@@ -27,6 +28,12 @@ pub const COMMANDS: &[&str] = &[
     "project_locate_dialog",
     "project_set_main_document",
     "project_close",
+    "fs_list",
+    "fs_create",
+    "fs_rename",
+    "fs_delete_preview",
+    "fs_delete",
+    "fs_reveal",
 ];
 
 #[cfg(test)]

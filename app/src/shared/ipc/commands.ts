@@ -3,6 +3,12 @@ import type { AppInfo } from "./generated/AppInfo";
 import type { Capabilities } from "./generated/Capabilities";
 import type { CreateProjectInput } from "./generated/CreateProjectInput";
 import type { CspViolation } from "./generated/CspViolation";
+import type { DeletePreview } from "./generated/DeletePreview";
+import type { FileEntry } from "./generated/FileEntry";
+import type { FsCreateInput } from "./generated/FsCreateInput";
+import type { FsDeleteInput } from "./generated/FsDeleteInput";
+import type { FsPathInput } from "./generated/FsPathInput";
+import type { FsRenameInput } from "./generated/FsRenameInput";
 import type { ProjectSetTrust } from "./generated/ProjectSetTrust";
 import type { ProjectSummary } from "./generated/ProjectSummary";
 import type { SetMainDocumentInput } from "./generated/SetMainDocumentInput";
@@ -30,6 +36,12 @@ export interface CommandMap {
   project_locate_dialog: { args: { projectId: string; title: string }; result: WorkspaceState | null };
   project_set_main_document: { args: { input: SetMainDocumentInput }; result: WorkspaceState };
   project_close: { args: { projectId: string }; result: null };
+  fs_list: { args: { input: FsPathInput }; result: FileEntry[] };
+  fs_create: { args: { input: FsCreateInput }; result: FileEntry };
+  fs_rename: { args: { input: FsRenameInput }; result: null };
+  fs_delete_preview: { args: { input: FsPathInput }; result: DeletePreview };
+  fs_delete: { args: { input: FsDeleteInput }; result: number };
+  fs_reveal: { args: { input: FsPathInput }; result: null };
 }
 
 export type Command = keyof CommandMap;
@@ -53,4 +65,10 @@ export const COMMANDS = {
   project_locate_dialog: true,
   project_set_main_document: true,
   project_close: true,
+  fs_list: true,
+  fs_create: true,
+  fs_rename: true,
+  fs_delete_preview: true,
+  fs_delete: true,
+  fs_reveal: true,
 } satisfies Record<Command, true>;

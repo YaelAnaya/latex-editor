@@ -35,7 +35,13 @@
     "project_create_dialog",
     "project_locate_dialog",
     "project_set_main_document",
-    "project_close"
+    "project_close",
+    "fs_list",
+    "fs_create",
+    "fs_rename",
+    "fs_delete_preview",
+    "fs_delete",
+    "fs_reveal"
   ],
   "createProjectInput": {
     "bibliography": true,
@@ -43,6 +49,30 @@
     "language": "es",
     "title": "Mi tesis"
   },
+  "deletePreview": {
+    "paths": [
+      "capítulos",
+      "capítulos/intro.tex"
+    ],
+    "total": 2
+  },
+  "fileEntries": [
+    {
+      "kind": "dir",
+      "name": "capítulos",
+      "path": "capítulos"
+    },
+    {
+      "kind": "file",
+      "name": "main.tex",
+      "path": "main.tex"
+    },
+    {
+      "kind": "symlink",
+      "name": "link",
+      "path": "link"
+    }
+  ],
   "logEvent": {
     "emittedAt": "2026-12-05T10:00:00Z",
     "payload": {

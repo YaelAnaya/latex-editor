@@ -4,6 +4,7 @@ import type { Args, Command, Result } from "./commands";
 import { IpcError, toAppError } from "./errors";
 import type { CreateProjectInput } from "./generated/CreateProjectInput";
 import type { CspViolation } from "./generated/CspViolation";
+import type { NewEntryKind } from "./generated/NewEntryKind";
 import type { ProjectSetTrust } from "./generated/ProjectSetTrust";
 import type { SettingsPatch } from "./generated/SettingsPatch";
 import { createMockBridge } from "./mock-bridge";
@@ -43,6 +44,14 @@ export const ipc = {
   projectSetMainDocument: (projectId: string, path: string) =>
     call("project_set_main_document", { input: { projectId, path } }),
   projectClose: (projectId: string) => call("project_close", { projectId }),
+  fsList: (projectId: string, path: string) => call("fs_list", { input: { projectId, path } }),
+  fsCreate: (projectId: string, path: string, kind: NewEntryKind) =>
+    call("fs_create", { input: { projectId, path, kind } }),
+  fsRename: (projectId: string, from: string, to: string) => call("fs_rename", { input: { projectId, from, to } }),
+  fsDeletePreview: (projectId: string, path: string) => call("fs_delete_preview", { input: { projectId, path } }),
+  fsDelete: (projectId: string, path: string, expectedEntries: number) =>
+    call("fs_delete", { input: { projectId, path, expectedEntries } }),
+  fsReveal: (projectId: string, path: string) => call("fs_reveal", { input: { projectId, path } }),
 };
 
 /** Forwards CSP violations to the backend log. */
@@ -62,7 +71,10 @@ export { IpcError, isAppError, toAppError } from "./errors";
 export type { AppError } from "./generated/AppError";
 export type { Capabilities } from "./generated/Capabilities";
 export type { CreateProjectInput } from "./generated/CreateProjectInput";
+export type { DeletePreview } from "./generated/DeletePreview";
 export type { ErrorCode } from "./generated/ErrorCode";
+export type { FileEntry } from "./generated/FileEntry";
+export type { FileKind } from "./generated/FileKind";
 export type { LanguagePreference } from "./generated/LanguagePreference";
 export type { ProjectSummary } from "./generated/ProjectSummary";
 export type { Settings } from "./generated/Settings";
