@@ -1,4 +1,5 @@
-//! Settings persisted as JSON in appData until the SQLite repository (M1-04).
+//! M1-03 settings file. Since M1-04 settings live in SQLite; this reader remains
+//! only for the one-time import (`SqliteSettings::import_legacy_json`).
 //! Atomic replace (temp file + fsync + rename) so a crash never leaves half a file.
 
 use application::error::AppErrorKind;

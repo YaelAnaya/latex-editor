@@ -1,5 +1,7 @@
-//! Infrastructure layer: adapters for the application ports. Filesystem
-//! (cap-std ProjectFs), SQLite and the process supervisor land in M1-04/M1-05.
+//! Infrastructure layer: adapters for the application ports.
 
+pub mod cache;
+pub mod clock;
+pub mod db;
 pub mod settings_file;
 pub mod version;

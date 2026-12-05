@@ -18,6 +18,7 @@ infrastructure = { path = "crates/infrastructure" }
 contract = { path = "crates/contract" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+rusqlite = { version = "0.43.0", features = ["bundled"] }
 ts-rs = { version = "12.0.1", default-features = false, features = ["serde-compat"] }
 
 [workspace.lints.rust]

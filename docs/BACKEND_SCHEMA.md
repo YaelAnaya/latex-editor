@@ -14,7 +14,7 @@
 | Git | Git repository | Local `.git`; never duplicate the index/commits in SQLite |
 | Bibliography/outline/diagnostics | LSP or parser / build | Derived in-memory indexes; not authoritative entities |
 
-One DB per OS user, WAL, `foreign_keys=ON` on every connection, `busy_timeout=5000`, transactions for session mutations. Serialized writer, bounded reads. The appData path is private; Recovery Drafts contain potentially sensitive text and are not encrypted by default (account/OS protection). The user can clear recovery data; it is not synced. UTC ISO 8601 for dates, UUID text, hex SHA-256 hashes. `schema_version` via `PRAGMA user_version`, ordered migrations and a prior backup if destructive.
+One DB per OS user, WAL, `foreign_keys=ON` on every connection, `busy_timeout=5000`, transactions for session mutations. Serialized writer, bounded reads. The appData path is private; Recovery Drafts contain potentially sensitive text and are not encrypted by default (account/OS protection). The user can clear recovery data; it is not synced. UTC ISO 8601 for dates, UUID text, hex SHA-256 hashes. `schema_version` via `PRAGMA user_version`, ordered migrations and a prior backup if destructive. Implemented in M1-04 (`crates/infrastructure/src/db`): migrations live in `crates/infrastructure/migrations/` (0001 is the DDL below verbatim), each runs in its own transaction, a destructive one is preceded by `VACUUM INTO workspace.sqlite3.backup-v<from>`, a failure rolls back, a database newer than the app is refused, and `pragma_foreign_key_check` runs after migrating. Global settings are the `app_setting` row `settings` (JSON); the M1-03 `settings.json` is imported once and removed.
 
 ## 2. Relational model
 
