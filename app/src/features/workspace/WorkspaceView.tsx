@@ -1,12 +1,13 @@
 import { useEffect } from "react";
 import { Group, Panel, Separator, useDefaultLayout } from "react-resizable-panels";
 import { Navigate, useParams } from "react-router";
+import { EditorPane } from "@/features/editor/EditorPane";
 import { useErrorText, useT } from "@/shared/i18n/i18n";
 import { localStore } from "@/shared/storage/localStore";
 import { Button } from "@/shared/ui/button";
 import { useWorkspace } from "@/shared/workspace/workspaceStore";
 import { ActivityRail } from "./ActivityRail";
-import { BottomPanel, EditorPane, PdfPane, Sidebar, StatusBar } from "./Panes";
+import { BottomPanel, PdfPane, Sidebar, StatusBar } from "./Panes";
 import { Toolbar } from "./Toolbar";
 import { TrustDialog } from "./TrustDialog";
 import { useCompact } from "./useCompact";

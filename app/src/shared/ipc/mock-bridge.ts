@@ -69,6 +69,7 @@ export function defaultHandlers(): Handlers {
   type MockProject = ProjectSummary & { main: string | null; candidates: string[] };
   const projects = new Map<string, MockProject>();
   let open: string | null = null;
+  let convertedLegacy = false;
   let counter = 0;
   const newId = () => `00000000-0000-4000-8000-${String(++counter).padStart(12, "0")}`;
   const state = (p: MockProject, trustPrompt: boolean): WorkspaceState => {
@@ -95,7 +96,23 @@ export function defaultHandlers(): Handlers {
     ["figuras", "dir"],
     ["figuras/diagrama.png", "file"],
     ["enlace", "symlink"],
+    ["antiguo.tex", "file"],
   ]);
+  const contents = new Map<string, string>([
+    [
+      "main.tex",
+      "\\documentclass{article}\n\\usepackage[spanish]{babel}\n\\begin{document}\n\\input{capítulos/intro}\n\\cite{knuth1984}\n\\end{document}\n",
+    ],
+    ["refs.bib", "@book{knuth1984,\n  author = {Donald E. Knuth},\n  title = {The TeXbook},\n  year = 1984\n}\n"],
+    ["capítulos/intro.tex", "\\section{Introducción}\nTexto con acentos: canción, año.\n"],
+    ["capítulos/método.tex", "\\section{Método}\n"],
+    ["antiguo.tex", "Canción en Latin-1\n"],
+  ]);
+  const hashOf = (text: string) =>
+    [...text]
+      .reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7)
+      .toString(16)
+      .padStart(64, "0");
   const fsErr = (code: AppError["code"], messageKey: string): AppError => ({ code, messageKey, retryable: false });
   const checkPath = (p: string) => {
     if (!p || p.startsWith("/") || p.split("/").some((c) => c === ".." || c === "" || c === ".git")) {
@@ -154,6 +171,32 @@ export function defaultHandlers(): Handlers {
     fs_reveal: ({ input }) => {
       needOpen(input.projectId);
       return null;
+    },
+    fs_read_text: ({ input }) => {
+      needOpen(input.projectId);
+      checkPath(input.path);
+      const kind = tree.get(input.path);
+      if (kind === "symlink") throw fsErr("PATH_DENIED", "error.pathDenied");
+      if (kind !== "file") throw fsErr("NOT_FOUND", "error.notFound");
+      if (input.path.endsWith(".png")) throw fsErr("ENCODING_UNSUPPORTED", "error.binaryFile");
+      const text = contents.get(input.path) ?? "";
+      const legacy = input.path === "antiguo.tex" && !convertedLegacy;
+      return {
+        path: input.path,
+        text,
+        diskHash: hashOf(text),
+        eol: "LF",
+        bom: false,
+        encoding: legacy ? "windows-1252" : "UTF-8",
+        ...(legacy ? { readOnly: "non-utf8" as const } : {}),
+      };
+    },
+    fs_convert_utf8: ({ input }) => {
+      needOpen(input.projectId);
+      const text = contents.get(input.path) ?? "";
+      if (input.expectedDiskHash !== hashOf(text)) throw fsErr("CONFLICT", "error.fileChanged");
+      convertedLegacy = true;
+      return { path: input.path, text, diskHash: hashOf(text), eol: "LF", bom: false, encoding: "UTF-8" };
     },
     project_list: () => [...projects.values()].map(({ main: _m, candidates: _c, ...s }) => s).reverse(),
     project_open_dialog: () => {

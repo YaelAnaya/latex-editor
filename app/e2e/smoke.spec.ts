@@ -57,6 +57,26 @@ test("create project dialog and trust dialog under the strict CSP", async ({ pag
   expect(await cspViolations(page)).toEqual([]);
 });
 
+test("editor: open a file from the Explorer, type, switch tabs under the strict CSP", async ({ page }) => {
+  await openDemo(page);
+  await page.getByRole("treeitem", { name: /^main\.tex/ }).click();
+  await expect(page.getByRole("tab", { name: /main\.tex/, selected: true })).toBeVisible();
+  const editor = page.getByRole("textbox", { name: "Editor: main.tex" });
+  await expect(editor).toContainText("\\documentclass{article}");
+  await editor.click();
+  await page.keyboard.press("End");
+  await page.keyboard.type(" % escrito");
+  await expect(
+    page.getByRole("tab", { name: /main\.tex/ }).getByRole("img", { name: "unsaved changes" }),
+  ).toBeVisible();
+  await page.getByRole("treeitem", { name: /^refs\.bib/ }).click();
+  await expect(page.getByRole("textbox", { name: "Editor: refs.bib" })).toContainText("@book{knuth1984");
+  await page.getByRole("tab", { name: /main\.tex/ }).click();
+  await expect(page.getByRole("textbox", { name: "Editor: main.tex" })).toContainText("% escrito");
+  await expect(page.getByRole("contentinfo")).toContainText("UTF-8");
+  expect(await cspViolations(page)).toEqual([]);
+});
+
 test("workspace: keyboard resizing, panel toggles and tooltips", async ({ page }) => {
   await openDemo(page);
   await expect(page.getByRole("toolbar", { name: "Workspace toolbar" })).toBeVisible();

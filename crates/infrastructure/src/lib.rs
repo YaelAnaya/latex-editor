@@ -3,6 +3,7 @@
 pub mod cache;
 pub mod clock;
 pub mod db;
+pub mod documents;
 pub mod folder_lock;
 pub mod folders;
 pub mod process;

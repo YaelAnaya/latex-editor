@@ -36,6 +36,15 @@
   --font-ui: system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-code: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
   --editor-font-size: 14px;
+  /* Code tokens (brief §3): command, comment, math, string, delimiter, citation. */
+  --code-command: #1d4ed8;
+  --code-comment: #6b7280;
+  --code-math: #047857;
+  --code-string: #b45309;
+  --code-delimiter: #7c3aed;
+  --code-citation: #be185d;
+  --code-selection: #dbeafe;
+  --code-active-line: rgb(24 24 27 / 0.04);
   color-scheme: light;
 }
 
@@ -52,6 +61,14 @@
   --warning: #fcd34d;
   --success: #86efac;
   --ring: #93c5fd;
+  --code-command: #93c5fd;
+  --code-comment: #a1a1aa;
+  --code-math: #6ee7b7;
+  --code-string: #fcd34d;
+  --code-delimiter: #c4b5fd;
+  --code-citation: #f9a8d4;
+  --code-selection: #1e3a8a;
+  --code-active-line: rgb(250 250 250 / 0.05);
   color-scheme: dark;
 }
 

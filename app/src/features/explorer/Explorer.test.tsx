@@ -15,7 +15,7 @@ describe("Explorer (M2-02)", () => {
     await renderWorkspace();
     const t = await tree();
     await within(t).findByText("main.tex");
-    expect(names(t)).toEqual(["capítulos", "figuras", "enlace", "main.tex", "refs.bib"]);
+    expect(names(t)).toEqual(["capítulos", "figuras", "antiguo.tex", "enlace", "main.tex", "refs.bib"]);
     expect(within(t).queryByText("intro.tex")).not.toBeInTheDocument();
     fireEvent.click(await item("capítulos"));
     expect(await within(t).findByText("intro.tex")).toBeInTheDocument();

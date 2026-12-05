@@ -1,4 +1,4 @@
-import { FileText } from "lucide-react";
+import { useEditorStatus } from "@/features/editor/statusStore";
 import { Explorer } from "@/features/explorer/Explorer";
 import { useT } from "@/shared/i18n/i18n";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/shared/ui/tabs";
@@ -25,20 +25,6 @@ export function Sidebar() {
         </>
       )}
     </aside>
-  );
-}
-
-export function EditorPane() {
-  const t = useT();
-  return (
-    <section aria-label={t("workspace.showEditor")} className="flex h-full flex-col bg-background">
-      <div className="flex h-9 items-center border-b px-2 text-xs text-muted-foreground">
-        <FileText className="mr-1 size-4" aria-hidden />—
-      </div>
-      <div className="flex-1 font-mono text-[length:var(--editor-font-size)]">
-        <Empty>{t("editor.pending")}</Empty>
-      </div>
-    </section>
   );
 }
 
@@ -80,21 +66,19 @@ export function BottomPanel() {
 
 export function StatusBar() {
   const t = useT();
-  const items = [
-    "status.git",
-    "status.texlab",
-    "status.engine",
-    "status.position",
-    "status.encoding",
-    "status.build",
-  ] as const;
+  const st = useEditorStatus();
+  const position = st.line
+    ? t("status.position").replace("{line}", String(st.line)).replace("{col}", String(st.col))
+    : "";
   return (
     <footer className="flex h-6 shrink-0 items-center gap-4 border-t bg-surface px-3 text-xs text-muted-foreground">
-      {items.map((k) => (
-        <span key={k} aria-live={k === "status.build" ? "polite" : undefined}>
-          {t(k)}
-        </span>
-      ))}
+      <span>{t("status.git")}</span>
+      <span>{t("status.texlab")}</span>
+      <span>{t("status.engine")}</span>
+      {position && <span>{position}</span>}
+      {st.encoding && <span>{st.readOnly ? `${st.encoding} · ${t("status.readOnly")}` : st.encoding}</span>}
+      {st.eol && <span>{st.eol}</span>}
+      <span aria-live="polite">{t("status.build")}</span>
     </footer>
   );
 }
