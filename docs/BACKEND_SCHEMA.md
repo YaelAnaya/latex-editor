@@ -130,7 +130,7 @@ Additional application invariants: `last_good_artifact` points only to a validat
 
 ## 3. Shared contracts (illustrative TypeScript)
 
-Generate types from Rust DTOs (`serde` camelCase + a codegen tool to be validated, e.g. ts-rs), and check for drift in CI. JSON for metadata; binary for PDF. The following interfaces are the contract specification; they are not implementation files.
+Types are generated from Rust DTOs in `crates/contract` (`serde` camelCase + **ts-rs 12**, chosen in M1-03 over specta, which is still a release candidate) into `app/src/shared/ipc/generated/`; `cargo test -p contract` regenerates them together with `fixtures.json` (one serialized value per DTO plus the command list), and CI fails if the committed files drift. The shell maps application errors to `AppError` in one place (`src-tauri/src/errors.rs`); commands that take structured input deserialize it themselves so malformed or oversized payloads also reject with `AppError` (`INVALID_ARGUMENT`, `LIMIT_EXCEEDED`) instead of Tauri's plain-string argument errors. In the frontend, `shared/ipc` is the only module that reaches Tauri: any rejection becomes an `IpcError` carrying an `AppError` (unknown shapes map to `INTERNAL` / `error.ipc`), and a mock bridge implementing every command backs Vitest, Playwright and the plain-browser dev mode. JSON for metadata; binary for PDF. The following interfaces are the contract specification; they are not implementation files.
 
 ```ts
 type ProjectId = string; type BuildId = string; type ArtifactId = string;

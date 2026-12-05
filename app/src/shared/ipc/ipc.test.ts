@@ -1,0 +1,79 @@
+import { describe, expect, it } from "vitest";
+import { COMMANDS } from "./commands";
+import { IpcError, isAppError, toAppError } from "./errors";
+import { createSequenceTracker } from "./events";
+import fixtures from "./generated/fixtures.json";
+import { ipc, setBridge } from "./index";
+import { createMockBridge } from "./mock-bridge";
+import { isAppInfo, isSettings } from "./validate";
+
+describe("IPC contract (fixtures written by crates/contract)", () => {
+  it("the TS command map, the mock and the Rust contract list the same commands", () => {
+    const rust = [...fixtures.commands].sort();
+    expect(Object.keys(COMMANDS).sort()).toEqual(rust);
+    expect(Object.keys(createMockBridge().handlers).sort()).toEqual(rust);
+  });
+
+  it("Rust-serialized DTOs pass the frontend validators", () => {
+    expect(isAppError(fixtures.appError)).toBe(true);
+    expect(isAppInfo(fixtures.appInfo)).toBe(true);
+    expect(isSettings(fixtures.settings)).toBe(true);
+    expect(fixtures.settingsPatch).toEqual({ theme: "light" });
+    expect(fixtures.logEvent).toMatchObject({ workspaceGeneration: 1, sequence: 7, payload: { stream: "stdout" } });
+  });
+});
+
+describe("errors", () => {
+  it("rejections always become AppError", () => {
+    expect(toAppError(fixtures.appError)).toBe(fixtures.appError);
+    expect(toAppError("invalid args `patch` for command `settings_update`")).toMatchObject({
+      code: "INTERNAL",
+      messageKey: "error.ipc",
+    });
+    expect(toAppError(new Error("x")).details).toEqual({ message: "x" });
+    expect(isAppError({ code: "NOPE", messageKey: "k", retryable: false })).toBe(false);
+  });
+
+  it("the client wraps backend errors in IpcError", async () => {
+    setBridge(createMockBridge());
+    const err = await ipc.settingsUpdate({ editorFontSize: 99 }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(IpcError);
+    expect((err as IpcError).appError).toMatchObject({
+      code: "INVALID_ARGUMENT",
+      details: { field: "editorFontSize" },
+    });
+  });
+});
+
+describe("event sequence tracking", () => {
+  const env = (workspaceGeneration: number, sequence: number) => ({
+    workspaceGeneration,
+    sequence,
+    emittedAt: "",
+    payload: null,
+  });
+
+  it("accepts in-order events, flags gaps and drops stale ones", () => {
+    const t = createSequenceTracker();
+    expect([env(1, 0), env(1, 1), env(1, 3), env(1, 2), env(1, 3)].map((e) => t.accept(e))).toEqual([
+      "ok",
+      "ok",
+      "gap",
+      "stale",
+      "stale",
+    ]);
+    expect(t.accept(env(2, 0))).toBe("ok");
+    expect(t.accept(env(1, 9))).toBe("stale");
+    expect(t.accept(env(3, 4))).toBe("gap");
+  });
+
+  it("the mock delivers envelopes to listeners", async () => {
+    const bridge = createMockBridge();
+    const got: number[] = [];
+    const off = await bridge.listen<null>("workspace://build-state", (e) => got.push(e.sequence));
+    bridge.emit("workspace://build-state", env(1, 0));
+    off();
+    bridge.emit("workspace://build-state", env(1, 1));
+    expect(got).toEqual([0]);
+  });
+});

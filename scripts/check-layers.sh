@@ -2,6 +2,7 @@
 # Enforces the hexagonal dependency rules of TRD §1 on the Cargo graph:
 #   domain          → std only
 #   application     → domain (+ serde)
+#   contract        → serde + ts-rs only (IPC DTOs)
 #   infrastructure  → application, domain, adapters
 #   latex-editor    → everything (composition root)
 set -euo pipefail
@@ -14,6 +15,9 @@ if [ -n "$domain" ]; then echo "domain must have no dependencies, found: $domain
 
 app=$(deps application | grep -Ex 'tauri.*|tokio.*|infrastructure|rusqlite.*|cap-std.*|wry|tao' || true)
 if [ -n "$app" ]; then echo "application must not depend on frameworks/adapters, found: $app"; fail=1; fi
+
+contract=$(deps contract | grep -Ex 'tauri.*|tokio.*|domain|application|infrastructure|wry|tao' || true)
+if [ -n "$contract" ]; then echo "contract must be plain data (serde + ts-rs), found: $contract"; fail=1; fi
 
 infra=$(deps infrastructure | grep -Ex 'tauri.*|wry|tao' || true)
 if [ -n "$infra" ]; then echo "infrastructure must not depend on Tauri, found: $infra"; fail=1; fi

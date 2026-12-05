@@ -1,63 +1,55 @@
 import { create } from "zustand";
-import { localStore } from "@/shared/storage/localStore";
+import { type AppError, IpcError, ipc, type Settings, type SettingsPatch, toAppError } from "@/shared/ipc";
 
-export type ThemePreference = "system" | "light" | "dark";
-export type LanguagePreference = "system" | "en" | "es";
-
-export interface Settings {
-  theme: ThemePreference;
-  language: LanguagePreference;
-  editorFontSize: number;
-}
+export type { LanguagePreference, ThemePreference } from "@/shared/ipc";
+export type { Settings };
 
 export const FONT_SIZE_MIN = 10;
 export const FONT_SIZE_MAX = 24;
 export const DEFAULT_SETTINGS: Settings = { theme: "system", language: "system", editorFontSize: 14 };
 
-/** Port: where settings are persisted. localStorage until the SQLite settings repository (M1-04). */
+/** Port: where settings live. The backend owns them (settings_get / settings_update). */
 export interface SettingsPort {
-  load(): Settings;
-  save(settings: Settings): void;
+  load(): Promise<Settings>;
+  update(patch: SettingsPatch): Promise<Settings>;
 }
 
-const KEY = "latex-editor.settings.v1";
+export const ipcSettingsPort: SettingsPort = { load: ipc.settingsGet, update: ipc.settingsUpdate };
 
-export const localSettingsPort: SettingsPort = {
-  load() {
-    try {
-      const raw = localStore.getItem(KEY);
-      return raw ? sanitize(JSON.parse(raw)) : DEFAULT_SETTINGS;
-    } catch {
-      return DEFAULT_SETTINGS;
-    }
-  },
-  save(settings) {
-    localStore.setItem(KEY, JSON.stringify(settings));
-  },
-};
-
-export function sanitize(value: unknown): Settings {
-  const v = (typeof value === "object" && value !== null ? value : {}) as Partial<Record<keyof Settings, unknown>>;
-  const theme = v.theme === "light" || v.theme === "dark" ? v.theme : "system";
-  const language = v.language === "en" || v.language === "es" ? v.language : "system";
-  const size = typeof v.editorFontSize === "number" ? Math.round(v.editorFontSize) : DEFAULT_SETTINGS.editorFontSize;
-  return { theme, language, editorFontSize: Math.min(FONT_SIZE_MAX, Math.max(FONT_SIZE_MIN, size)) };
+export function clampFontSize(size: number): number {
+  return Math.min(FONT_SIZE_MAX, Math.max(FONT_SIZE_MIN, Math.round(size)));
 }
 
 interface SettingsState extends Settings {
-  update(patch: Partial<Settings>): void;
+  /** Last failed update, shown inline; cleared by the next successful one. */
+  error: AppError | null;
+  hydrate(): Promise<void>;
+  update(patch: SettingsPatch): Promise<void>;
 }
 
 export function createSettingsStore(port: SettingsPort) {
   return create<SettingsState>((set, get) => ({
-    ...port.load(),
-    update(patch) {
-      const { theme, language, editorFontSize } = { ...get(), ...patch };
-      const next = sanitize({ theme, language, editorFontSize });
-      set(next);
-      port.save(next);
+    ...DEFAULT_SETTINGS,
+    error: null,
+    async hydrate() {
+      try {
+        set({ ...(await port.load()), error: null });
+      } catch (e) {
+        set({ error: e instanceof IpcError ? e.appError : toAppError(e) });
+      }
+    },
+    async update(patch) {
+      const before: Settings = { theme: get().theme, language: get().language, editorFontSize: get().editorFontSize };
+      const clean: SettingsPatch =
+        patch.editorFontSize === undefined ? patch : { ...patch, editorFontSize: clampFontSize(patch.editorFontSize) };
+      set(clean); // optimistic: the UI follows the control immediately
+      try {
+        set({ ...(await port.update(clean)), error: null }); // the backend's answer is authoritative
+      } catch (e) {
+        set({ ...before, error: e instanceof IpcError ? e.appError : toAppError(e) });
+      }
     },
   }));
 }
 
-export const useSettings = createSettingsStore(localSettingsPort);
+export const useSettings = createSettingsStore(ipcSettingsPort);

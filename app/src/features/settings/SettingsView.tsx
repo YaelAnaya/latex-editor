@@ -1,6 +1,6 @@
 import { ArrowLeft } from "lucide-react";
 import { useId } from "react";
-import { useT } from "@/shared/i18n/i18n";
+import { useErrorText, useT } from "@/shared/i18n/i18n";
 import type { MessageKey } from "@/shared/i18n/messages";
 import { useSettingsBack } from "@/shared/settings/navigation";
 import {
@@ -40,6 +40,7 @@ export function SettingsView() {
   const t = useT();
   const back = useSettingsBack();
   const settings = useSettings();
+  const errorText = useErrorText();
   const ids = { language: useId(), theme: useId() };
   const themes: [ThemePreference, MessageKey][] = [
     ["system", "settings.theme.system"],
@@ -56,11 +57,16 @@ export function SettingsView() {
         <h1 className="text-base font-semibold">{t("settings.title")}</h1>
       </header>
       <main className="mx-auto w-full max-w-2xl flex-1 overflow-auto px-6">
+        {settings.error && (
+          <p role="alert" className="mt-4 rounded-md border border-error/40 px-3 py-2 text-error">
+            {t("settings.saveFailed")} {errorText(settings.error.messageKey)}
+          </p>
+        )}
         <Section title={t("settings.general")}>
           <Row label={t("settings.language")} htmlFor={ids.language}>
             <Select
               value={settings.language}
-              onValueChange={(v) => settings.update({ language: v as LanguagePreference })}
+              onValueChange={(v) => void settings.update({ language: v as LanguagePreference })}
             >
               <SelectTrigger id={ids.language} className="w-48">
                 <SelectValue />
@@ -85,7 +91,7 @@ export function SettingsView() {
                 max={FONT_SIZE_MAX}
                 step={1}
                 value={[settings.editorFontSize]}
-                onValueChange={([v]) => v !== undefined && settings.update({ editorFontSize: v })}
+                onValueChange={([v]) => v !== undefined && void settings.update({ editorFontSize: v })}
               />
               <output className="w-12 text-right whitespace-nowrap tabular-nums">{settings.editorFontSize} px</output>
             </div>
@@ -93,7 +99,7 @@ export function SettingsView() {
         </Section>
         <Section title={t("settings.appearance")}>
           <Row label={t("settings.theme")} htmlFor={ids.theme}>
-            <Select value={settings.theme} onValueChange={(v) => settings.update({ theme: v as ThemePreference })}>
+            <Select value={settings.theme} onValueChange={(v) => void settings.update({ theme: v as ThemePreference })}>
               <SelectTrigger id={ids.theme} className="w-48">
                 <SelectValue />
               </SelectTrigger>
