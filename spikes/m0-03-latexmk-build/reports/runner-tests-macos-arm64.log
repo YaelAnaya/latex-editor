@@ -1,0 +1,276 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.02s
+     Running unittests src/lib.rs (target/debug/build/build-runner/61cf62136fba8fac/out/build_runner-61cf62136fba8fac)
+
+running 8 tests
+test magic::tests::parses_root_and_program ... ok
+test logparse::tests::extracts_located_and_unlocated ... ok
+test magic::tests::resolves_main_document ... ok
+test process::tests::cancel_kills_grandchildren ... ok
+test snapshot::tests::enforces_limits ... ok
+test snapshot::tests::incremental_sync_copies_only_changes ... ok
+test tests::argv_is_closed ... ok
+test process::tests::timeout_and_bounded_output ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.02s
+
+     Running tests/latex.rs (target/debug/build/build-runner/82ad9f6c1b1da800/out/latex-82ad9f6c1b1da800)
+
+running 13 tests
+PROBE biber: universal binary fails to self-extract; using thin arm64 slice
+PROBE biber: universal binary fails to self-extract; using thin arm64 slice
+--- main.tex failed ---
+L3 programming layer <2026-01-19>
+(/usr/local/texlive/2026/texmf-dist/tex/latex/base/article.cls
+Document Class: article 2025/01/22 v1.4n Standard LaTeX document class
+(/usr/local/texlive/2026/texmf-dist/tex/latex/base/size10.clo)) (/usr/local/texlive/2026/texmf-dist/tex/latex/l3backend/l3backend-pdftex.def) (_latex-editor-out/main.aux) (./chapters/broken.tex
+./chapters/broken.tex:3: Undefined control sequence.
+l.3 ... an undefined macro: \thisMacroDoesNotExist
+                                                  {}
+./chapters/broken.tex:3:  ==> Fatal error occurred, no output PDF file produced!
+Transcript written on _latex-editor-out/main.log.
+Latexmk: Getting log file '_latex-editor-out/main.log'
+Latexmk: Examining '_latex-editor-out/main.fls'
+Latexmk: Examining '_latex-editor-out/main.log'
+Latexmk: Errors, so I did not complete making targets
+Collected error summary (may duplicate other messages):
+  pdflatex: Command for 'pdflatex' gave return code 1
+      Refer to '_latex-editor-out/main.log' and/or above output for details
+
+
+[stderr]
+Latexmk: Sometimes, the -f option can be used to get latexmk
+  to try to force complete processing.
+  But normally, you will need to correct the file(s) that caused the
+  error, and then rerun latexmk.
+  In some cases, it is best to clean out generated files before rerunning
+  latexmk after you've corrected the files.
+PROBE build error located: ["chapters/broken.tex:3: Undefined control sequence.", "chapters/broken.tex:3: ==> Fatal error occurred, no output PDF file produced!"]
+test build_error_is_located_in_the_included_file ... ok
+PROBE biber: universal binary fails to self-extract; using thin arm64 slice
+PROBE biber: succeeded in 2256 ms
+test biber_fixture ... ok
+PROBE biber: universal binary fails to self-extract; using thin arm64 slice
+PROBE cancel after 2 s: status=canceled duration=2002 ms; processes left with snapshot path: ""; pdftex running: ""
+PROBE biber: universal binary fails to self-extract; using thin arm64 slice
+PROBE biber: universal binary fails to self-extract; using thin arm64 slice
+PROBE biber: universal binary fails to self-extract; using thin arm64 slice
+PROBE incremental: cold=1414 ms, after 1-file edit=471 ms, no change=50 ms (latexmk passes in output: cold=5 warm=1)
+test incremental_build_reuses_aux_files ... ok
+PROBE biber: universal binary fails to self-extract; using thin arm64 slice
+--- thesis/main.tex failed ---
+./thesis/main.tex:15: Emergency stop.
+<read *> 
+         
+l.15 \input{chapters/intro}
+                           ^^M
+./thesis/main.tex:15:  ==> Fatal error occurred, no output PDF file produced!
+Transcript written on _latex-editor-out/main.log.
+Latexmk: Getting log file '_latex-editor-out/main.log'
+Latexmk: Examining '_latex-editor-out/main.fls'
+Latexmk: Examining '_latex-editor-out/main.log'
+Latexmk: Errors, so I did not complete making targets
+Collected error summary (may duplicate other messages):
+  pdflatex: Command for 'pdflatex' gave return code 1
+      Refer to '_latex-editor-out/main.log' and/or above output for details
+
+
+[stderr]
+Latexmk: Missing input file 'chapters/intro.tex' message in .log file:
+  ! LaTeX Error: File `chapters/intro.tex' not found.
+Latexmk: Sometimes, the -f option can be used to get latexmk
+  to try to force complete processing.
+  But normally, you will need to correct the file(s) that caused the
+  error, and then rerun latexmk.
+  In some cases, it is best to clean out generated files before rerunning
+  latexmk after you've corrected the files.
+PROBE subdirectory Main Document, -cd=false: status=failed errors=[":15: LaTeX Error: File `chapters/intro.tex' not found."]
+--- main.tex failed ---
+  _latex-editor-out/main.aux
+  main.tex
+Category 'changed_user':
+  main.tex
+Category 'never_run':
+  pdflatex
+Category 'no_dest':
+  pdflatex
+
+------------
+Run number 1 of rule 'pdflatex'
+------------
+------------
+Running 'pdflatex  -synctex=1 -interaction=nonstopmode -file-line-error -halt-on-error -no-shell-escape -recorder -output-directory="_latex-editor-out"  "main.tex"'
+------------
+This is pdfTeX, Version 3.141592653-2.6-1.40.29 (TeX Live 2026) (preloaded format=pdflatex)
+entering extended mode
+(./main.tex
+LaTeX2e <2025-11-01>
+L3 programming layer <2026-01-19>
+(/usr/local/texlive/2026/texmf-dist/tex/latex/base/article.cls
+Document Class: article 2025/01/22 v1.4n Standard LaTeX document class
+(/usr/local/texlive/2026/texmf-dist/tex/latex/base/size10.clo)) (/usr/local/texlive/2026/texmf-dist/tex/latex/l3backend/l3backend-pdftex.def) (_latex-editor-out/main.aux)
+[stderr]
+Caught a SIGTERM at /Library/TeX/texbin/latexmk line 12907.
+PROBE timeout 3 s: status=failed duration=3004 ms
+test cancel_and_timeout_stop_a_runaway_build ... ok
+PROBE biber: universal binary fails to self-extract; using thin arm64 slice
+PROBE biber: universal binary fails to self-extract; using thin arm64 slice
+--- main.tex failed ---
+
+See the minted package documentation for explanation.
+Type  H <return>  for immediate help.
+ ...                                              
+                                                  
+l.7 \end{minted}
+                
+./main.tex:7:  ==> Fatal error occurred, no output PDF file produced!
+Transcript written on _latex-editor-out/main.log.
+Latexmk: Getting log file '_latex-editor-out/main.log'
+Latexmk: Examining '_latex-editor-out/main.fls'
+Latexmk: Examining '_latex-editor-out/main.log'
+Latexmk: Errors, so I did not complete making targets
+Collected error summary (may duplicate other messages):
+  pdflatex: Command for 'pdflatex' gave return code 1
+      Refer to '_latex-editor-out/main.log' and/or above output for details
+
+
+[stderr]
+Latexmk: Sometimes, the -f option can be used to get latexmk
+  to try to force complete processing.
+  But normally, you will need to correct the file(s) that caused the
+  error, and then rerun latexmk.
+  In some cases, it is best to clean out generated files before rerunning
+  latexmk after you've corrected the files.
+PROBE minted Off: status=failed errors=["main.tex:7: Package minted Error: Missing definition for highlighting style \"default\" (minted executable is unavailable or disabled); attempting to substitute fallback style.", "main.tex:7: ==> Fatal error occurred, no output PDF file produced!"]
+PROBE biber: universal binary fails to self-extract; using thin arm64 slice
+PROBE subdirectory Main Document, -cd=true: status=succeeded errors=[]
+PROBE biber: universal binary fails to self-extract; using thin arm64 slice
+PROBE subdirectory Main Document including ../shared with -cd (outside the Main Document's dir, inside the snapshot): status=succeeded errors=[]
+test main_document_in_a_subdirectory ... ok
+PROBE minted Restricted: status=succeeded errors=[]
+test minted_v3_needs_restricted_shell_escape ... ok
+PROBE biber: universal binary fails to self-extract; using thin arm64 slice
+PROBE biber: universal binary fails to self-extract; using thin arm64 slice
+PROBE .latexmkrc ignored (-norc): no markers
+test project_latexmkrc_is_never_executed ... ok
+PROBE biber: universal binary fails to self-extract; using thin arm64 slice
+PROBE outside read (abs \input): status=succeeded file opened=true
+PROBE pdflatex+bibtex multi-file: 1385 ms, argv=["-norc", "-pdf", "-synctex=1", "-interaction=nonstopmode", "-file-line-error", "-halt-on-error", "-outdir=_latex-editor-out", "-latexoption=-no-shell-escape", "main.tex"]
+test pdflatex_multi_file_with_bibtex ... ok
+PROBE biber: universal binary fails to self-extract; using thin arm64 slice
+PROBE outside read (rel \input): status=succeeded file opened=true
+PROBE biber: universal binary fails to self-extract; using thin arm64 slice
+PROBE shell-escape Off: status=succeeded marker=false log=runsystem(touch shell-escape-executed.marker)...disabled.
+PROBE biber: universal binary fails to self-extract; using thin arm64 slice
+--- main.tex failed ---
+                   \immediate 
+l.1 .../T/.tmpTM7lTw/outside/written.tex\immediate
+                                                  \write\w{x}\immediate\clos...
+./main.tex:1:  ==> Fatal error occurred, no output PDF file produced!
+Transcript written on _latex-editor-out/main.log.
+Latexmk: Getting log file '_latex-editor-out/main.log'
+Latexmk: Examining '_latex-editor-out/main.fls'
+Latexmk: Examining '_latex-editor-out/main.log'
+Latexmk: Errors, so I did not complete making targets
+Collected error summary (may duplicate other messages):
+  pdflatex: Command for 'pdflatex' gave return code 1
+      Refer to '_latex-editor-out/main.log' and/or above output for details
+
+
+[stderr]
+
+pdflatex: Not writing to /var/folders/ql/rq5lk03j1kd57q492r6z8d_r0000gn/T/.tmpTM7lTw/outside/written.tex (openout_any = p; no extended check).
+Latexmk: There were problems writing to 'written.tex' in directory '/var/folders/ql/rq5lk03j1kd57q492r6z8d_r0000gn/T/.tmpTM7lTw/outside/'.
+      !! This is not a safe file or directory to write to.
+Latexmk: Sometimes, the -f option can be used to get latexmk
+  to try to force complete processing.
+  But normally, you will need to correct the file(s) that caused the
+  error, and then rerun latexmk.
+  In some cases, it is best to clean out generated files before rerunning
+  latexmk after you've corrected the files.
+PROBE outside write (abs \openout): status=failed refused=true
+PROBE biber: universal binary fails to self-extract; using thin arm64 slice
+PROBE biber: universal binary fails to self-extract; using thin arm64 slice
+PROBE shell-escape Restricted: status=succeeded marker=false log=runsystem(touch shell-escape-executed.marker)...disabled (restricted).
+test shell_escape_is_off_and_restricted_blocks_arbitrary_commands ... ok
+--- main.tex failed ---
+                   \immediate 
+l.1 ...mmediate\openout\w=../written.tex\immediate
+                                                  \write\w{x}\immediate\clos...
+./main.tex:1:  ==> Fatal error occurred, no output PDF file produced!
+Transcript written on _latex-editor-out/main.log.
+Latexmk: Getting log file '_latex-editor-out/main.log'
+Latexmk: Examining '_latex-editor-out/main.fls'
+Latexmk: Examining '_latex-editor-out/main.log'
+Latexmk: Errors, so I did not complete making targets
+Collected error summary (may duplicate other messages):
+  pdflatex: Command for 'pdflatex' gave return code 1
+      Refer to '_latex-editor-out/main.log' and/or above output for details
+
+
+[stderr]
+
+pdflatex: Not writing to ../written.tex (openout_any = p; no extended check).
+Latexmk: There were problems writing to 'written.tex' in directory '../'.
+      !! This is not a safe file or directory to write to.
+Latexmk: Sometimes, the -f option can be used to get latexmk
+  to try to force complete processing.
+  But normally, you will need to correct the file(s) that caused the
+  error, and then rerun latexmk.
+  In some cases, it is best to clean out generated files before rerunning
+  latexmk after you've corrected the files.
+PROBE outside write (rel \openout): status=failed refused=true
+test reads_outside_the_snapshot_succeed_but_writes_are_refused ... ok
+PROBE biber: universal binary fails to self-extract; using thin arm64 slice
+PROBE version latexmk: Latexmk, John Collins, 9 March 2026. Version 4.88
+PROBE version pdflatex: pdfTeX 3.141592653-2.6-1.40.29 (TeX Live 2026)
+PROBE version xelatex: XeTeX 3.141592653-2.6-0.999998 (TeX Live 2026)
+PROBE version lualatex: This is LuaHBTeX, Version 1.24.0 (TeX Live 2026)
+PROBE biber: universal binary fails to self-extract; using thin arm64 slice
+PROBE version biber: biber version: 2.21
+PROBE version bibtex: BibTeX 0.99e (TeX Live 2026)
+PROBE version synctex: This is SyncTeX command line utility, version 1.5
+test tool_versions ... ok
+PROBE biber: universal binary fails to self-extract; using thin arm64 slice
+PROBE xelatex unicode fixture (CRLF, emoji, CJK): status=succeeded 580 ms errors=[]
+PROBE unicode+spaces project/main name: status=succeeded 1504 ms
+test unicode_paths_with_spaces ... ok
+PROBE biber: universal binary fails to self-extract; using thin arm64 slice
+PROBE lualatex unicode fixture (CRLF, emoji, CJK): status=succeeded 772 ms errors=[]
+PROBE biber: universal binary fails to self-extract; using thin arm64 slice
+--- main.tex failed ---
+
+See the LaTeX manual or LaTeX Companion for explanation.
+Type  H <return>  for immediate help.
+ ...                                              
+                                                  
+l.8 Emoji: 😀
+                👩‍🔬 🇲🇽 — astral math: 𝔸𝔹ℂ.
+./main.tex:8:  ==> Fatal error occurred, no output PDF file produced!
+Transcript written on _latex-editor-out/main.log.
+Latexmk: Getting log file '_latex-editor-out/main.log'
+Latexmk: Examining '_latex-editor-out/main.fls'
+Latexmk: Examining '_latex-editor-out/main.log'
+Latexmk: Errors, so I did not complete making targets
+Collected error summary (may duplicate other messages):
+  pdflatex: Command for 'pdflatex' gave return code 1
+      Refer to '_latex-editor-out/main.log' and/or above output for details
+
+
+[stderr]
+Latexmk: Sometimes, the -f option can be used to get latexmk
+  to try to force complete processing.
+  But normally, you will need to correct the file(s) that caused the
+  error, and then rerun latexmk.
+  In some cases, it is best to clean out generated files before rerunning
+  latexmk after you've corrected the files.
+PROBE pdflatex unicode fixture: status=failed first errors=["main.tex:8: LaTeX Error: Unicode character 😀 (U+1F600)", "main.tex:8: ==> Fatal error occurred, no output PDF file produced!"]
+test xelatex_and_lualatex_unicode ... ok
+
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 16.26s
+
+   Doc-tests build_runner
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
