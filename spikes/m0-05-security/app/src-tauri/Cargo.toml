@@ -1,0 +1,14 @@
+[package]
+name = "spike-m0-05"
+version = "0.0.0"
+description = "M0-05 spike app: single instance + Project Folder lock (throwaway)"
+edition = "2021"
+publish = false
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+security-guard = { path = "../../guard" }
+tauri = { version = "2", features = [] }
+tauri-plugin-single-instance = "2.5"

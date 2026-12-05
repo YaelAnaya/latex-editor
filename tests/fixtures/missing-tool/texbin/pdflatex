@@ -1,0 +1,2 @@
+#!/bin/sh
+echo "pdfTeX 3.14 (fake)"
