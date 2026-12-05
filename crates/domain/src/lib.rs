@@ -3,4 +3,5 @@
 
 pub mod ids;
 pub mod product;
+pub mod project;
 pub mod settings;

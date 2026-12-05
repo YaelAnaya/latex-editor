@@ -1,0 +1,104 @@
+use super::{Database, db_err};
+use application::error::AppErrorKind;
+use application::ports::SessionRepository;
+use domain::ids::ProjectId;
+use domain::project::{Session, SessionTab};
+use rusqlite::OptionalExtension;
+use std::sync::Arc;
+
+pub struct SqliteSessions {
+    db: Arc<Database>,
+}
+
+impl SqliteSessions {
+    pub fn new(db: Arc<Database>) -> Self {
+        Self { db }
+    }
+}
+
+impl SessionRepository for SqliteSessions {
+    fn put(&self, s: &Session, updated_at: &str) -> Result<(), AppErrorKind> {
+        self.db.write(|c| {
+            let tx = c.transaction().map_err(db_err("begin session write"))?;
+            tx.execute(
+                "INSERT INTO session (project_id, active_path, layout_json, viewer_json, updated_at) VALUES (?1, ?2, ?3, ?4, ?5)
+                 ON CONFLICT(project_id) DO UPDATE SET active_path = excluded.active_path, layout_json = excluded.layout_json,
+                   viewer_json = excluded.viewer_json, updated_at = excluded.updated_at",
+                rusqlite::params![s.project_id.as_str(), s.active_path, s.layout_json, s.viewer_json, updated_at],
+            )
+            .map_err(db_err("write session"))?;
+            tx.execute("DELETE FROM session_tab WHERE project_id = ?1", [s.project_id.as_str()]).map_err(db_err("write session"))?;
+            for (order, t) in s.tabs.iter().enumerate() {
+                tx.execute(
+                    "INSERT INTO session_tab VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                    rusqlite::params![s.project_id.as_str(), t.relative_path, order as i64, t.cursor_line, t.cursor_character, t.scroll_top],
+                )
+                .map_err(db_err("write session tab"))?;
+            }
+            tx.commit().map_err(db_err("commit session"))
+        })
+    }
+
+    fn get(&self, id: &ProjectId) -> Result<Option<Session>, AppErrorKind> {
+        self.db.read(|c| {
+            let head = c
+                .query_row("SELECT active_path, layout_json, viewer_json FROM session WHERE project_id = ?1", [id.as_str()], |r| {
+                    Ok((r.get::<_, Option<String>>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?))
+                })
+                .optional()
+                .map_err(db_err("read session"))?;
+            let Some((active_path, layout_json, viewer_json)) = head else { return Ok(None) };
+            let mut s = c
+                .prepare("SELECT relative_path, cursor_line, cursor_character, scroll_top FROM session_tab WHERE project_id = ?1 ORDER BY tab_order")
+                .map_err(db_err("read session tabs"))?;
+            let tabs = s
+                .query_map([id.as_str()], |r| Ok(SessionTab { relative_path: r.get(0)?, cursor_line: r.get(1)?, cursor_character: r.get(2)?, scroll_top: r.get(3)? }))
+                .map_err(db_err("read session tabs"))?
+                .collect::<Result<_, _>>()
+                .map_err(db_err("read session tabs"))?;
+            Ok(Some(Session { project_id: id.clone(), active_path, layout_json, viewer_json, tabs }))
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::db::projects::SqliteProjects;
+    use application::ports::ProjectRepository;
+
+    #[test]
+    fn replaces_tabs_atomically_and_rejects_invalid_json() {
+        let (_tmp, db) = crate::db::test_util::db();
+        let db = Arc::new(db);
+        let projects = SqliteProjects::new(db.clone());
+        let p = crate::db::projects::tests_support::project();
+        projects.upsert(&p).unwrap();
+        let repo = SqliteSessions::new(db);
+        let tab = |path: &str| SessionTab {
+            relative_path: path.into(),
+            cursor_line: 3,
+            cursor_character: 1,
+            scroll_top: 12.5,
+        };
+        let mut s = Session {
+            project_id: p.id.clone(),
+            active_path: Some("main.tex".into()),
+            layout_json: "{}".into(),
+            viewer_json: "{}".into(),
+            tabs: vec![tab("main.tex"), tab("refs.bib")],
+        };
+        repo.put(&s, "t1").unwrap();
+        s.tabs = vec![tab("refs.bib")];
+        repo.put(&s, "t2").unwrap();
+        assert_eq!(repo.get(&p.id).unwrap(), Some(s.clone()));
+        s.layout_json = "{broken".into();
+        s.tabs = vec![tab("other.tex")];
+        assert!(repo.put(&s, "t3").is_err(), "json_valid CHECK");
+        assert_eq!(
+            repo.get(&p.id).unwrap().unwrap().tabs[0].relative_path,
+            "refs.bib",
+            "failed write left the previous session"
+        );
+    }
+}

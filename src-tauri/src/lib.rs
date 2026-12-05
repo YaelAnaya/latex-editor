@@ -5,13 +5,19 @@ mod dto;
 mod errors;
 
 use application::app_info::app_info as describe;
+use application::ports::{Clock, ProjectRepository};
 use application::settings::{self as settings_uc, SettingsRepository};
 use contract::error::AppError;
 use contract::settings::{Settings, SettingsPatch};
 use contract::system::{AppInfo, CspViolation};
-use infrastructure::settings_file::JsonFileSettings;
+use infrastructure::cache::{CacheManager, SweepPolicy};
+use infrastructure::clock::SystemClock;
+use infrastructure::db::projects::SqliteProjects;
+use infrastructure::db::settings::SqliteSettings;
+use infrastructure::db::{Database, builds};
 use infrastructure::version::CrateVersion;
-use std::sync::Mutex;
+use std::collections::HashSet;
+use std::sync::{Arc, Mutex};
 use tauri::{Manager, State};
 
 struct AppState {
@@ -62,13 +68,44 @@ fn log_csp_violation(violation: CspViolation) {
     );
 }
 
+/// BACKEND_SCHEMA §6 startup: Builds left running become interrupted, and each
+/// Project's cache is swept, keeping its Last Good Artifacts. Never rebuilds.
+fn startup_recovery(db: &Arc<Database>, clock: &dyn Clock, cache: &CacheManager) {
+    match builds::mark_interrupted(db, &clock.now_utc()) {
+        Ok(0) => {}
+        Ok(n) => eprintln!("startup: {n} interrupted build(s)"),
+        Err(e) => eprintln!("startup: could not mark interrupted builds: {e}"),
+    }
+    let projects = SqliteProjects::new(db.clone());
+    for p in projects.list_recent(10_000).unwrap_or_default() {
+        let protected: HashSet<String> = builds::last_good_build_ids(db, p.id.as_str())
+            .unwrap_or_default()
+            .into_iter()
+            .collect();
+        if let Err(e) = cache.sweep(&p.id, SweepPolicy::default(), &protected) {
+            eprintln!("startup: cache sweep failed for a project: {e}");
+        }
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .setup(|app| {
             let data = app.path().app_data_dir()?;
+            let cache = app.path().app_cache_dir()?;
+            let clock: Arc<dyn Clock> = Arc::new(SystemClock);
+            let db = Arc::new(
+                Database::open(&data.join("workspace.sqlite3"))
+                    .map_err(|e| format!("database: {e}"))?,
+            );
+            let settings = SqliteSettings::new(db.clone(), clock.clone());
+            if let Err(e) = settings.import_legacy_json(&data.join("settings.json")) {
+                eprintln!("settings import skipped: {e}");
+            }
+            startup_recovery(&db, clock.as_ref(), &CacheManager::new(cache));
             app.manage(AppState {
-                settings: Box::new(JsonFileSettings::new(data.join("settings.json"))),
+                settings: Box::new(settings),
                 settings_lock: Mutex::new(()),
             });
             // An unbundled binary started from a terminal opens behind other windows otherwise (M0-01).
