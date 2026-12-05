@@ -1,0 +1,17 @@
+SPIKE_LOG boot visibility=visible nonce=present
+SPIKE_LOG csp-violation: style-src-attr blocked=inline sample="" at=tauri://localhost/assets/index-CpW9U4Sa.js:8:88851
+SPIKE_LOG csp-violation: style-src-attr blocked=inline sample="" at=tauri://localhost/assets/index-CpW9U4Sa.js:8:88851
+SPIKE_LOG test start eol-roundtrip-lf visibility=visible
+SPIKE_LOG test start eol-roundtrip-crlf visibility=visible
+SPIKE_LOG test start eol-mixed-detected visibility=visible
+SPIKE_LOG test start bom-preserved visibility=visible
+SPIKE_LOG test start unicode-insert visibility=visible
+SPIKE_LOG test start grapheme-cursor-and-backspace visibility=visible
+SPIKE_LOG test start undo-redo visibility=visible
+SPIKE_LOG test start replace-all-reversible visibility=visible
+SPIKE_LOG test start highlighting-tokens visibility=visible
+SPIKE_LOG test start selection-visible visibility=visible
+SPIKE_LOG test start theme-switch visibility=visible
+SPIKE_LOG test start styles-under-csp visibility=visible
+SPIKE_LOG csp-violation: style-src-elem blocked=inline sample="" at=tauri://localhost/assets/index-CpW9U4Sa.js:73:1347
+SPIKE_LOG test start typing-latency-5000-lines visibility=visible

@@ -1,0 +1,17 @@
+[package]
+name = "spike-m0-01"
+version = "0.0.0"
+description = "M0-01 spike: Tauri 2 + React 19 + CodeMirror 6 in native WebViews (throwaway)"
+edition = "2021"
+publish = false
+
+[lib]
+name = "spike_m0_01_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
