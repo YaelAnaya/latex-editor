@@ -1,13 +1,68 @@
 import { ChevronDown, PanelBottom, PanelLeft, PanelRight, Play, Settings, Sigma } from "lucide-react";
 import { useId } from "react";
+import { useNavigate } from "react-router";
 import { useT } from "@/shared/i18n/i18n";
 import { useOpenSettings } from "@/shared/settings/navigation";
 import { Button } from "@/shared/ui/button";
+import { Choice } from "@/shared/ui/choice";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/shared/ui/dropdown-menu";
 import { IconButton } from "@/shared/ui/icon-button";
 import { Label } from "@/shared/ui/label";
 import { Separator } from "@/shared/ui/separator";
 import { Switch } from "@/shared/ui/switch";
+import { useWorkspace } from "@/shared/workspace/workspaceStore";
 import { useWorkspaceUi } from "./workspaceStore";
+
+function ProjectMenu() {
+  const t = useT();
+  const navigate = useNavigate();
+  const { current, close } = useWorkspace();
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="ghost" size="sm" className="max-w-56">
+          <span className="truncate">{current?.project.displayName ?? t("workspace.project")}</span>
+          <ChevronDown className="size-4" aria-hidden />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start">
+        <DropdownMenuItem
+          onSelect={async () => {
+            await close();
+            navigate("/");
+          }}
+        >
+          {t("workspace.closeProject")}
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+function MainDocumentSelect() {
+  const t = useT();
+  const { current, setMainDocument } = useWorkspace();
+  const options = [
+    ...new Set([...(current?.mainDocument ? [current.mainDocument] : []), ...(current?.candidates ?? [])]),
+  ];
+  if (options.length === 0) {
+    return (
+      <Button variant="ghost" size="sm" disabled>
+        {t("workspace.mainDocument")}
+      </Button>
+    );
+  }
+  return (
+    <Choice
+      label={t("workspace.mainDocument")}
+      value={current?.mainDocument ?? null}
+      placeholder={t("workspace.mainDocument")}
+      options={options.map((o) => ({ value: o, label: o }))}
+      onChange={(v) => void setMainDocument(v)}
+      className="w-auto max-w-56 border-0 bg-transparent shadow-none"
+    />
+  );
+}
 
 export function Toolbar({ compact }: { compact: boolean }) {
   const t = useT();
@@ -17,14 +72,8 @@ export function Toolbar({ compact }: { compact: boolean }) {
   return (
     <header className="flex h-12 shrink-0 items-center gap-2 border-b bg-surface px-2">
       <div role="toolbar" aria-label={t("workspace.toolbar")} className="flex min-w-0 flex-1 items-center gap-1">
-        <Button variant="ghost" size="sm" disabled title={t("common.comingSoon")}>
-          {t("workspace.project")}
-          <ChevronDown className="size-4" aria-hidden />
-        </Button>
-        <Button variant="ghost" size="sm" disabled title={t("common.comingSoon")}>
-          {t("workspace.mainDocument")}
-          <ChevronDown className="size-4" aria-hidden />
-        </Button>
+        <ProjectMenu />
+        <MainDocumentSelect />
         <Separator orientation="vertical" className="mx-1 !h-5" />
         <Button size="sm" disabled title={t("common.comingSoon")}>
           <Play className="size-4" aria-hidden />

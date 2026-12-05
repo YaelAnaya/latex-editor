@@ -3,10 +3,12 @@
 
 mod dto;
 mod errors;
+mod workspace_cmds;
 
 use application::app_info::app_info as describe;
 use application::ports::{
-    Clock, ProcessRunner, ProjectRepository, ToolchainConfig, TrustRepository,
+    Clock, FolderLocks, IdGenerator, MainDocumentRepository, ProcessRunner, ProjectFolders,
+    ProjectRepository, ToolchainConfig, TrustRepository,
 };
 use application::settings::{self as settings_uc, SettingsRepository};
 use contract::error::AppError;
@@ -17,21 +19,32 @@ use contract::trust::{Capabilities, ProjectSetTrust};
 use domain::ids::ProjectId;
 use infrastructure::cache::{CacheManager, SweepPolicy};
 use infrastructure::clock::SystemClock;
+use infrastructure::db::project_settings::SqliteMainDocument;
 use infrastructure::db::projects::SqliteProjects;
 use infrastructure::db::settings::SqliteSettings;
 use infrastructure::db::toolchain::SqliteToolchainConfig;
 use infrastructure::db::trust::SqliteTrust;
 use infrastructure::db::{Database, builds};
+use infrastructure::folders::{DiskFolders, DiskLocks, UuidV4};
 use infrastructure::process::Supervisor;
 use infrastructure::version::CrateVersion;
+use std::any::Any;
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 use tauri::{Manager, State};
 
-struct AppState {
+pub(crate) struct AppState {
     settings: Box<dyn SettingsRepository>,
+    pub(crate) projects: Box<dyn ProjectRepository>,
+    pub(crate) main_doc: Box<dyn MainDocumentRepository>,
+    pub(crate) folders: Box<dyn ProjectFolders>,
+    pub(crate) locks: Box<dyn FolderLocks>,
+    pub(crate) clock: Arc<dyn Clock>,
+    pub(crate) ids: Box<dyn IdGenerator>,
+    /// The open Workspace and the guard holding its Project Folder lock.
+    pub(crate) open: Mutex<Option<(ProjectId, Box<dyn Any + Send>)>>,
     toolchain: Box<dyn ToolchainConfig>,
-    trust: Box<dyn TrustRepository>,
+    pub(crate) trust: Box<dyn TrustRepository>,
     runner: Box<dyn ProcessRunner>,
     /// Serializes read-modify-write of settings.
     settings_lock: Mutex<()>,
@@ -191,6 +204,14 @@ fn startup_recovery(db: &Arc<Database>, clock: &dyn Clock, cache: &CacheManager)
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        // Must be the first plugin (M0-05): a second launch focuses this window and exits.
+        .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
+            if let Some(w) = app.get_webview_window("main") {
+                let _ = w.unminimize();
+                let _ = w.set_focus();
+            }
+        }))
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let data = app.path().app_data_dir()?;
             let cache = app.path().app_cache_dir()?;
@@ -206,6 +227,13 @@ pub fn run() {
             startup_recovery(&db, clock.as_ref(), &CacheManager::new(cache));
             app.manage(AppState {
                 settings: Box::new(settings),
+                projects: Box::new(SqliteProjects::new(db.clone())),
+                main_doc: Box::new(SqliteMainDocument::new(db.clone())),
+                folders: Box::new(DiskFolders),
+                locks: Box::new(DiskLocks(data.join("locks"))),
+                clock: clock.clone(),
+                ids: Box::new(UuidV4),
+                open: Mutex::new(None),
                 toolchain: Box::new(SqliteToolchainConfig::new(db.clone(), clock.clone())),
                 trust: Box::new(SqliteTrust::new(db.clone())),
                 runner: Box::new(Supervisor),
@@ -225,7 +253,14 @@ pub fn run() {
             toolchain_detect,
             toolchain_set_path,
             project_capabilities,
-            project_set_trust
+            project_set_trust,
+            workspace_cmds::project_list,
+            workspace_cmds::project_open_dialog,
+            workspace_cmds::project_open_recent,
+            workspace_cmds::project_create_dialog,
+            workspace_cmds::project_locate_dialog,
+            workspace_cmds::project_set_main_document,
+            workspace_cmds::project_close
         ])
         .run(tauri::generate_context!())
         .expect("error while running the application");
@@ -241,7 +276,7 @@ mod tests {
         let end = start + src[start..].find(']').unwrap();
         let mut registered: Vec<&str> = src[start..end]
             .split(',')
-            .map(str::trim)
+            .map(|s| s.trim().rsplit("::").next().unwrap_or(""))
             .filter(|s| !s.is_empty())
             .collect();
         let mut contract: Vec<&str> = contract::COMMANDS.to_vec();

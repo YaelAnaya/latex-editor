@@ -1,10 +1,31 @@
 import { FileText } from "lucide-react";
 import { useT } from "@/shared/i18n/i18n";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/shared/ui/tabs";
+import { useWorkspace } from "@/shared/workspace/workspaceStore";
 import { useWorkspaceUi } from "./workspaceStore";
 
 function Empty({ children }: { children: React.ReactNode }) {
   return <p className="p-4 text-muted-foreground">{children}</p>;
+}
+
+/** Until the file tree (M2-02): say what is open instead of looking empty. */
+function ExplorerPlaceholder() {
+  const t = useT();
+  const current = useWorkspace((s) => s.current);
+  if (!current) return <Empty>{t("explorer.empty")}</Empty>;
+  return (
+    <div className="space-y-2 p-3 text-xs">
+      <p className="font-medium break-words">{current.project.displayName}</p>
+      <p className="break-all text-muted-foreground">{current.project.rootPath}</p>
+      {current.mainDocument && (
+        <p>
+          <span className="text-muted-foreground">{t("explorer.mainDocument")}: </span>
+          <code className="font-mono">{current.mainDocument}</code>
+        </p>
+      )}
+      <p className="text-muted-foreground">{t("explorer.pending")}</p>
+    </div>
+  );
 }
 
 export function Sidebar() {
@@ -16,7 +37,7 @@ export function Sidebar() {
       <h2 className="flex h-9 items-center px-3 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
         {title}
       </h2>
-      <Empty>{activity === "explorer" ? t("explorer.empty") : t("outline.empty")}</Empty>
+      {activity === "explorer" ? <ExplorerPlaceholder /> : <Empty>{t("outline.empty")}</Empty>}
     </aside>
   );
 }
@@ -29,7 +50,7 @@ export function EditorPane() {
         <FileText className="mr-1 size-4" aria-hidden />—
       </div>
       <div className="flex-1 font-mono text-[length:var(--editor-font-size)]">
-        <Empty>{t("editor.empty")}</Empty>
+        <Empty>{t("editor.pending")}</Empty>
       </div>
     </section>
   );
