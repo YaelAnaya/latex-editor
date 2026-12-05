@@ -1,0 +1,78 @@
+{
+  "timestamp": "2026-12-05T04:21:52.186Z",
+  "env": {
+    "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)",
+    "devicePixelRatio": 1,
+    "tauriVersion": "2.13.0",
+    "webviewVersion": "22625.2.8.11.9",
+    "os": "macos",
+    "arch": "aarch64"
+  },
+  "results": [
+    {
+      "id": "eol-roundtrip-lf",
+      "pass": true,
+      "detail": "eol=LF bytesEqual=true"
+    },
+    {
+      "id": "eol-roundtrip-crlf",
+      "pass": true,
+      "detail": "eol=CRLF lines=13 bytesEqual=true noStrayCR=true"
+    },
+    {
+      "id": "eol-mixed-detected",
+      "pass": true,
+      "detail": "eol=MIXED (save must warn: normalized)"
+    },
+    {
+      "id": "bom-preserved",
+      "pass": true,
+      "detail": "bom=true bytesEqual=true"
+    },
+    {
+      "id": "unicode-insert",
+      "pass": true,
+      "detail": "utf16Length=50 roundtrip=true"
+    },
+    {
+      "id": "grapheme-cursor-and-backspace",
+      "pass": true,
+      "detail": "steps=1,6,7,11,12,14 expected=1,6,7,11,12,14 backspaceRemovesCluster=true"
+    },
+    {
+      "id": "undo-redo",
+      "pass": true,
+      "detail": "full=x123 undone=x redone=x123"
+    },
+    {
+      "id": "replace-all-reversible",
+      "pass": true,
+      "detail": "literal=true replacedOk=true restored=true (non-literal mode treats backslashes as escapes)"
+    },
+    {
+      "id": "highlighting-tokens",
+      "pass": true,
+      "detail": "styledSpans minimal/main.tex:50 unicode/refs.bib:51"
+    },
+    {
+      "id": "selection-visible",
+      "pass": true,
+      "detail": "light/single-line: boxes=1 selBg=rgb(219, 234, 254) hiddenBy=[] | light/multi-line: boxes=2 selBg=rgb(219, 234, 254) hiddenBy=[] | dark/single-line: boxes=1 selBg=rgb(30, 58, 138) hiddenBy=[] | dark/multi-line: boxes=2 selBg=rgb(30, 58, 138) hiddenBy=[]"
+    },
+    {
+      "id": "theme-switch",
+      "pass": true,
+      "detail": "light=rgb(255, 255, 255) dark=rgb(24, 24, 27)"
+    },
+    {
+      "id": "styles-under-csp",
+      "pass": true,
+      "detail": "cmDisplay=flex styleNonce=present inlineStyleTagApplied=false (false ⇒ CSP enforced)"
+    },
+    {
+      "id": "typing-latency-5000-lines",
+      "pass": true,
+      "detail": "n=200 p50=12.0ms p95=13.0ms max=14.0ms (dispatch→next frame; target NFR-01 p95≤50ms)"
+    }
+  ]
+}
