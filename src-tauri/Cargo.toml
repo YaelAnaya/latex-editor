@@ -1,0 +1,23 @@
+[package]
+name = "latex-editor"
+description = "LaTeX Editor desktop shell: Tauri composition root and IPC handlers only."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[lib]
+name = "latex_editor_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+application.workspace = true
+infrastructure.workspace = true
+tauri = { version = "2", features = [] }
+
+[lints]
+workspace = true

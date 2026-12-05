@@ -1,6 +1,6 @@
 # LaTeX Desktop Editor
 
-Local-first, cross-platform desktop LaTeX editor aimed at academic and technical writing. Internal name `latex-editor`; the final name is set when M0 closes. Specification version: 0.1.0 (2026-12-04). Status: planning, not implementation.
+Local-first, cross-platform desktop LaTeX editor aimed at academic and technical writing. Display name "LaTeX Editor" (provisional); bundle identifier `io.github.yaelanaya.latex-editor` (fixed, it determines the appData path). Specification version: 0.1.0 (2026-12-04). Status: M0 spikes done on macOS; M1 foundation in progress.
 
 ## Vision
 
@@ -118,3 +118,26 @@ No simultaneous collaboration, cloud, extensions, full WYSIWYG, TeX distribution
 - [MathLive](https://mathlive.io/mathfield/api/), [Git porcelain](https://git-scm.com/docs/git-status).
 
 Product license: Apache-2.0; TexLab (GPL-3.0) is distributed as an aggregated sidecar with its license, notice, and source code offer ([ADR-0013](docs/adr/0013-apache-license-texlab-aggregated.md)). Audit redistribution and dependency notices before distributing binaries.
+
+## Development
+
+Requirements: Rust 1.100.1 (installed automatically from `rust-toolchain.toml`), Node.js 24, pnpm 12.6 and, from M1-05 on, TeX Live. Pinned versions are in [docs/VERSION_MATRIX.md](docs/VERSION_MATRIX.md).
+
+```sh
+pnpm install
+pnpm tauri dev                 # native window with hot reload
+pnpm lint && pnpm typecheck && pnpm test
+cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace
+./scripts/check-layers.sh      # hexagonal dependency rules
+pnpm tauri build --no-bundle   # release binary in target/release/
+```
+
+```text
+app/                    # React SPA: app/ (composition), features/<feature>, shared/ (ipc is the only Tauri import)
+src-tauri/              # Tauri composition root and IPC handlers
+crates/domain           # models and policies, no dependencies
+crates/application      # use cases and ports
+crates/infrastructure   # adapters (filesystem, SQLite, processes)
+spikes/                 # M0 throwaway spikes with their FINDINGS.md
+tests/fixtures/         # shared LaTeX fixtures
+```

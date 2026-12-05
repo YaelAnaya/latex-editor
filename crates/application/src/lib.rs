@@ -1,0 +1,4 @@
+//! Application layer: use cases orchestrating the domain through ports
+//! (traits implemented by `infrastructure`). No framework types here.
+
+pub mod app_info;

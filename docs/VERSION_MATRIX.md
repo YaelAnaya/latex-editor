@@ -1,0 +1,46 @@
+# Version matrix
+
+Pinned versions validated by the M0 spikes (#2–#6) and used by the product from M1-01 (#14). Change a pin only with a reason in the PR. Windows and Linux columns are filled by #12.
+
+## Toolchain
+
+| Component | Version | Validated in | macOS 27 arm64 | Windows | Linux |
+|---|---|---|---|---|---|
+| Rust | 1.100.1 (`rust-toolchain.toml`) | M0-01…05 | ✅ | — | — |
+| Node.js | 24.x | M0-01…05 | ✅ (24.21) | — | — |
+| pnpm | 12.6.0 (`packageManager`) | M0-01…05 | ✅ | — | — |
+| WebView | WebKit (Tauri WKWebView) | M0-01, M0-04 | ✅ 22625.2.8.11.9 | WebView2 — | WebKitGTK — |
+
+## Frontend
+
+| Package | Version | Validated in | Notes |
+|---|---|---|---|
+| `@tauri-apps/api` / `@tauri-apps/cli` | 2.13.0 | M0-01…05 | |
+| react / react-dom | 19.3.1 | M0-01 | |
+| vite / `@vitejs/plugin-react` | 8.4.1 / 6.3.1 | M0-01 | `build.target: safari16` |
+| typescript | 7.0.2 | M0-01 | typescript-eslint supports TS < 6.1, so lint and format use Biome |
+| `@biomejs/biome` | 2.6.8 | M1-01 | lint + format; enforces the shared/ipc boundary and `noExplicitAny` |
+| vitest / jsdom / Testing Library | 5.1.1 / 31.0.1 / 16.3.3 | M1-01 | |
+| `@codemirror/state` / `view` / `commands` / `language` / `search` | 6.7.6 / 6.44.2 / 6.11.2 / 6.13.1 / 6.7.3 | M0-01 | CSP nonce carrier, literal search (M0-01 findings) |
+| `@codemirror/legacy-modes` / `@lezer/highlight` | 6.5.5 / 1.2.5 | M0-01 | sTeX StreamLanguage |
+| `@codemirror/lsp-client` | 6.3.1 | M0-02 | behind the Rust LSP bridge |
+| pdfjs-dist | 6.5.438 | M0-04 | local worker; `PDFDataRangeTransport` over binary IPC |
+
+## Backend (Rust crates)
+
+| Crate | Version | Validated in | Notes |
+|---|---|---|---|
+| tauri / tauri-build | 2.11.6 / 2.6.3 (CLI 2.13.0) | M0-01…05 | |
+| tauri-plugin-single-instance | 2.5.x | M0-05 | must be the first plugin |
+| cap-std / cap-fs-ext | 4.0.3 | M0-05 | ProjectFs |
+| lopdf | 0.48 | M0-04 | MediaBox/CropBox/Rotate |
+| tokio | 1.x | M0-02, M0-03 | process supervision |
+
+## External tools (not redistributed)
+
+| Tool | Version | Validated in | Notes |
+|---|---|---|---|
+| TexLab (sidecar, GPL-3.0, ADR-0013) | 5.26.0 (`45c3ced`) | M0-02 | SHA-256 pinned per target |
+| TeX Live | 2026 (MacTeX 2026.0324) | M0-03 | latexmk 4.88, pdfTeX 1.40.29, XeTeX 0.999998, LuaHBTeX 1.24.0 |
+| biber | 2.21 | M0-03 | universal binary broken on macOS 27 `lipo`: detected as invalid (M0-05) |
+| SyncTeX CLI | 1.5 | M0-04 | |
