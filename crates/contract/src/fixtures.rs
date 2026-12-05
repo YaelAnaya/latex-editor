@@ -5,7 +5,11 @@ use crate::COMMANDS;
 use crate::error::{AppError, DetailValue, ErrorCode};
 use crate::event::{EventEnvelope, LogChunk, LogStream};
 use crate::settings::{LanguagePreference, Settings, SettingsPatch, ThemePreference};
-use crate::system::AppInfo;
+use crate::system::{AppInfo, CspViolation};
+use crate::toolchain::{
+    TexbinSource, ToolStateKind, ToolStatus, ToolchainReport, ToolchainSetPath,
+};
+use crate::trust::{Capabilities, ProjectSetTrust, ShellEscapeMode, TrustChange};
 use std::path::PathBuf;
 
 fn out_dir() -> PathBuf {
@@ -74,6 +78,17 @@ fn round_trips_and_writes_fixtures() {
         "settings": settings,
         "settingsPatch": patch,
         "logEvent": event,
+        "toolchainReport": ToolchainReport {
+            texbin_dir: Some("/Library/TeX/texbin".into()),
+            source: TexbinSource::Default,
+            tools: vec![
+                ToolStatus { name: "pdflatex".into(), state: ToolStateKind::Ready, version: Some("pdfTeX 3.14".into()), reason: None },
+                ToolStatus { name: "xelatex".into(), state: ToolStateKind::Missing, version: None, reason: None },
+                ToolStatus { name: "biber".into(), state: ToolStateKind::Invalid, version: None, reason: Some("exit 255".into()) },
+            ],
+        },
+        "capabilities": Capabilities { build: true, git: true, shell_escape: Some(ShellEscapeMode::Restricted), texlab_path: true },
+        "projectSetTrust": ProjectSetTrust { project_id: "4b0c4c1e-8f4e-4d38-9d43-1f7a1a2b3c4d".into(), change: TrustChange::EnableRestrictedShellEscape, confirmed: true },
     });
     let dir = out_dir();
     std::fs::create_dir_all(&dir).unwrap();
@@ -82,4 +97,53 @@ fn round_trips_and_writes_fixtures() {
         serde_json::to_string_pretty(&fixtures).unwrap() + "\n",
     )
     .unwrap();
+}
+
+/// TRD §9: no command input may carry a free-form program, argument list,
+/// environment or working directory. Checked on every command input DTO.
+#[test]
+fn command_inputs_have_no_process_fields() {
+    let inputs = [
+        serde_json::to_value(SettingsPatch {
+            theme: Some(ThemePreference::Dark),
+            language: Some(LanguagePreference::En),
+            editor_font_size: Some(12),
+        })
+        .unwrap(),
+        serde_json::to_value(CspViolation {
+            directive: "d".into(),
+            blocked: "b".into(),
+            source: "s".into(),
+        })
+        .unwrap(),
+        serde_json::to_value(ToolchainSetPath {
+            path: Some("/x".into()),
+        })
+        .unwrap(),
+        serde_json::to_value(ProjectSetTrust {
+            project_id: "p".into(),
+            change: TrustChange::Grant,
+            confirmed: false,
+        })
+        .unwrap(),
+    ];
+    let forbidden = [
+        "program",
+        "command",
+        "cmd",
+        "args",
+        "argv",
+        "env",
+        "environment",
+        "cwd",
+        "shell",
+    ];
+    for input in inputs {
+        for key in input.as_object().unwrap().keys() {
+            assert!(
+                !forbidden.iter().any(|f| key.eq_ignore_ascii_case(f)),
+                "command input exposes `{key}`"
+            );
+        }
+    }
 }

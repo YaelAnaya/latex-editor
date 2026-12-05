@@ -4,6 +4,7 @@ import { useWorkspaceUi } from "@/features/workspace/workspaceStore";
 import { setBridge } from "@/shared/ipc";
 import { createMockBridge, type Handlers } from "@/shared/ipc/mock-bridge";
 import { useSettings } from "@/shared/settings/settingsStore";
+import { useToolchain } from "@/shared/toolchain/toolchainStore";
 
 const initialWorkspace = useWorkspaceUi.getState();
 
@@ -13,5 +14,6 @@ export function renderApp(path = "/", handlers: Partial<Handlers> = {}) {
   setBridge(bridge);
   useSettings.setState({ theme: "light", language: "en", editorFontSize: 14, error: null });
   useWorkspaceUi.setState(initialWorkspace, true);
+  useToolchain.setState({ report: null, loading: false, error: null });
   return { bridge, ...render(<App initialPath={path} />) };
 }

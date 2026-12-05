@@ -7,6 +7,8 @@ pub mod migrations;
 pub mod projects;
 pub mod sessions;
 pub mod settings;
+pub mod toolchain;
+pub mod trust;
 
 use application::error::AppErrorKind;
 use rusqlite::{Connection, OpenFlags};

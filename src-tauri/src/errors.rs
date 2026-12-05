@@ -26,6 +26,27 @@ pub fn to_app_error(e: AppErrorKind) -> AppError {
     }
 }
 
+pub fn trust_error(e: application::trust::TrustError) -> AppError {
+    use application::trust::TrustError;
+    use domain::trust::TrustDenied;
+    match e {
+        TrustError::NotFound => AppError::new(ErrorCode::NotFound, "error.notFound")
+            .detail("what", DetailValue::Text("project".into())),
+        TrustError::Denied(TrustDenied::NeedsTrust) => {
+            AppError::new(ErrorCode::NotTrusted, "error.notTrusted")
+        }
+        TrustError::Denied(TrustDenied::NeedsConfirmation) => {
+            AppError::new(ErrorCode::InvalidArgument, "error.needsConfirmation")
+        }
+        TrustError::Storage(k) => to_app_error(k),
+    }
+}
+
+pub fn invalid_project_id() -> AppError {
+    AppError::new(ErrorCode::InvalidArgument, "error.invalidArgument")
+        .detail("field", DetailValue::Text("projectId".into()))
+}
+
 /// Deserializes a command payload ourselves so malformed input is an `AppError`
 /// (Tauri's own argument errors are plain strings) and oversized input is refused.
 pub fn parse_payload<T: serde::de::DeserializeOwned>(
