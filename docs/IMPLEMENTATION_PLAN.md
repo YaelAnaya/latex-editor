@@ -62,7 +62,7 @@ Gate: update ADRs, pin compatible dependencies and generate a binary matrix per 
 | M1-02 | Design tokens, app shell, routes, settings and base accessibility | Brief wireframes implemented; keyboard/focus and adaptive layout |
 | M1-03 | Rust DTOs, TS codegen, error mapping, mock IPC and event envelope | Contract tests and CI drift; no `any` at IPC boundaries |
 | M1-04 | SQLite schema, migrations, cache manager and settings repo | Schema and migrations tested, FK, rollback and cleanup |
-| M1-05 | Toolchain detect, path configuration, capabilities and supervisor | Missing/invalid/ready states; Trust gates and no generic shell |
+| M1-05 | Toolchain detect, path configuration, capabilities and supervisor | Missing/invalid/ready states detected by running each tool with fixed arguments (a present but broken `biber` is invalid, M0-03); Trust gates and no generic shell |
 
 Gate: dev-installable, working navigation, test fixtures and ADRs in docs; dependencies locked.
 
