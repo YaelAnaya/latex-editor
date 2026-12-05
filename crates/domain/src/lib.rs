@@ -5,3 +5,5 @@ pub mod ids;
 pub mod product;
 pub mod project;
 pub mod settings;
+pub mod toolchain;
+pub mod trust;

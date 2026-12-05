@@ -5,16 +5,24 @@ mod dto;
 mod errors;
 
 use application::app_info::app_info as describe;
-use application::ports::{Clock, ProjectRepository};
+use application::ports::{
+    Clock, ProcessRunner, ProjectRepository, ToolchainConfig, TrustRepository,
+};
 use application::settings::{self as settings_uc, SettingsRepository};
 use contract::error::AppError;
 use contract::settings::{Settings, SettingsPatch};
 use contract::system::{AppInfo, CspViolation};
+use contract::toolchain::{TexbinSource, ToolchainReport, ToolchainSetPath};
+use contract::trust::{Capabilities, ProjectSetTrust};
+use domain::ids::ProjectId;
 use infrastructure::cache::{CacheManager, SweepPolicy};
 use infrastructure::clock::SystemClock;
 use infrastructure::db::projects::SqliteProjects;
 use infrastructure::db::settings::SqliteSettings;
+use infrastructure::db::toolchain::SqliteToolchainConfig;
+use infrastructure::db::trust::SqliteTrust;
 use infrastructure::db::{Database, builds};
+use infrastructure::process::Supervisor;
 use infrastructure::version::CrateVersion;
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
@@ -22,6 +30,9 @@ use tauri::{Manager, State};
 
 struct AppState {
     settings: Box<dyn SettingsRepository>,
+    toolchain: Box<dyn ToolchainConfig>,
+    trust: Box<dyn TrustRepository>,
+    runner: Box<dyn ProcessRunner>,
     /// Serializes read-modify-write of settings.
     settings_lock: Mutex<()>,
 }
@@ -53,6 +64,95 @@ fn settings_update(state: State<AppState>, patch: serde_json::Value) -> Result<S
     settings_uc::update(state.settings.as_ref(), dto::patch_from_dto(patch))
         .map(dto::settings_to_dto)
         .map_err(errors::to_app_error)
+}
+
+/// Configured directory if it still exists, else the first platform default.
+fn resolve_texbin(
+    cfg: &dyn ToolchainConfig,
+) -> Result<(Option<std::path::PathBuf>, TexbinSource), AppError> {
+    if let Some(dir) = cfg.texbin().map_err(errors::to_app_error)? {
+        return Ok((Some(dir.into()), TexbinSource::Configured));
+    }
+    Ok(
+        match application::toolchain::default_texbin_candidates()
+            .into_iter()
+            .find(|d| d.is_dir())
+        {
+            Some(d) => (Some(d), TexbinSource::Default),
+            None => (None, TexbinSource::None),
+        },
+    )
+}
+
+async fn detect_report(state: &AppState) -> Result<ToolchainReport, AppError> {
+    let (dir, source) = resolve_texbin(state.toolchain.as_ref())?;
+    let tools = match &dir {
+        Some(d) => application::toolchain::detect(state.runner.as_ref(), d).await,
+        None => domain::toolchain::TOOLS
+            .iter()
+            .map(|(t, _)| (*t, domain::toolchain::ToolState::Missing))
+            .collect(),
+    };
+    Ok(ToolchainReport {
+        texbin_dir: dir.map(|d| d.to_string_lossy().into_owned()),
+        source,
+        tools: tools
+            .into_iter()
+            .map(|(n, s)| dto::tool_status(n, s))
+            .collect(),
+    })
+}
+
+/// Runs each TeX tool with fixed arguments and reports ready / missing / invalid (TRD §5).
+#[tauri::command]
+async fn toolchain_detect(state: State<'_, AppState>) -> Result<ToolchainReport, AppError> {
+    detect_report(&state).await
+}
+
+/// Sets (or, with null, clears) the TeX bin directory, then re-detects.
+#[tauri::command]
+async fn toolchain_set_path(
+    state: State<'_, AppState>,
+    input: serde_json::Value,
+) -> Result<ToolchainReport, AppError> {
+    let input: ToolchainSetPath = errors::parse_payload(input, "input", 8192)?;
+    let dir = match input.path.as_deref() {
+        Some(p) => Some(application::toolchain::validate_texbin(p).map_err(errors::to_app_error)?),
+        None => None,
+    };
+    state
+        .toolchain
+        .set_texbin(dir.as_deref().and_then(|d| d.to_str()))
+        .map_err(errors::to_app_error)?;
+    detect_report(&state).await
+}
+
+#[tauri::command]
+fn project_capabilities(
+    state: State<AppState>,
+    project_id: String,
+) -> Result<Capabilities, AppError> {
+    let id = ProjectId::parse(&project_id).map_err(|_| errors::invalid_project_id())?;
+    application::trust::capabilities(state.trust.as_ref(), &id)
+        .map(dto::capabilities_to_dto)
+        .map_err(errors::trust_error)
+}
+
+/// Grant/revoke Trust and toggle restricted shell-escape (needs Trust + `confirmed`).
+#[tauri::command]
+fn project_set_trust(
+    state: State<AppState>,
+    input: serde_json::Value,
+) -> Result<Capabilities, AppError> {
+    let input: ProjectSetTrust = errors::parse_payload(input, "input", 4096)?;
+    let id = ProjectId::parse(&input.project_id).map_err(|_| errors::invalid_project_id())?;
+    application::trust::apply(
+        state.trust.as_ref(),
+        &id,
+        dto::trust_event(input.change, input.confirmed),
+    )
+    .map(dto::capabilities_to_dto)
+    .map_err(errors::trust_error)
 }
 
 /// CSP violations reported by the WebView. Goes to the app log (stderr until
@@ -106,6 +206,9 @@ pub fn run() {
             startup_recovery(&db, clock.as_ref(), &CacheManager::new(cache));
             app.manage(AppState {
                 settings: Box::new(settings),
+                toolchain: Box::new(SqliteToolchainConfig::new(db.clone(), clock.clone())),
+                trust: Box::new(SqliteTrust::new(db.clone())),
+                runner: Box::new(Supervisor),
                 settings_lock: Mutex::new(()),
             });
             // An unbundled binary started from a terminal opens behind other windows otherwise (M0-01).
@@ -118,7 +221,11 @@ pub fn run() {
             app_info,
             settings_get,
             settings_update,
-            log_csp_violation
+            log_csp_violation,
+            toolchain_detect,
+            toolchain_set_path,
+            project_capabilities,
+            project_set_trust
         ])
         .run(tauri::generate_context!())
         .expect("error while running the application");

@@ -14,6 +14,7 @@ import { Button } from "@/shared/ui/button";
 import { Label } from "@/shared/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/shared/ui/select";
 import { Slider } from "@/shared/ui/slider";
+import { ToolchainPanel } from "./ToolchainPanel";
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   const id = useId();
@@ -114,7 +115,7 @@ export function SettingsView() {
           </Row>
         </Section>
         <Section title={t("settings.toolchain")}>
-          <p className="text-muted-foreground">{t("settings.toolchainHint")}</p>
+          <ToolchainPanel />
         </Section>
         <Section title={t("settings.trust")}>
           <p className="text-muted-foreground">{t("settings.trustHint")}</p>

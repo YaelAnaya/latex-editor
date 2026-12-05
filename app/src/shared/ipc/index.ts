@@ -3,6 +3,7 @@ import { type IpcBridge, inTauri } from "./bridge";
 import type { Args, Command, Result } from "./commands";
 import { IpcError, toAppError } from "./errors";
 import type { CspViolation } from "./generated/CspViolation";
+import type { ProjectSetTrust } from "./generated/ProjectSetTrust";
 import type { SettingsPatch } from "./generated/SettingsPatch";
 import { createMockBridge } from "./mock-bridge";
 import { tauriBridge } from "./tauri-bridge";
@@ -29,6 +30,10 @@ export const ipc = {
   settingsGet: () => call("settings_get", none),
   settingsUpdate: (patch: SettingsPatch) => call("settings_update", { patch }),
   logCspViolation: (violation: CspViolation) => call("log_csp_violation", { violation }),
+  toolchainDetect: () => call("toolchain_detect", none),
+  toolchainSetPath: (path: string | null) => call("toolchain_set_path", { input: { path } }),
+  projectCapabilities: (projectId: string) => call("project_capabilities", { projectId }),
+  projectSetTrust: (input: ProjectSetTrust) => call("project_set_trust", { input }),
 };
 
 /** Forwards CSP violations to the backend log. */
@@ -46,8 +51,11 @@ export function reportCspViolations(): void {
 
 export { IpcError, isAppError, toAppError } from "./errors";
 export type { AppError } from "./generated/AppError";
+export type { Capabilities } from "./generated/Capabilities";
 export type { ErrorCode } from "./generated/ErrorCode";
 export type { LanguagePreference } from "./generated/LanguagePreference";
 export type { Settings } from "./generated/Settings";
 export type { SettingsPatch } from "./generated/SettingsPatch";
 export type { ThemePreference } from "./generated/ThemePreference";
+export type { ToolchainReport } from "./generated/ToolchainReport";
+export type { ToolStatus } from "./generated/ToolStatus";

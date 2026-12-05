@@ -77,3 +77,45 @@ describe("event sequence tracking", () => {
     expect(got).toEqual([0]);
   });
 });
+
+describe("trust through the IPC client (mock mirrors the backend state machine)", () => {
+  const id = "4b0c4c1e-8f4e-4d38-9d43-1f7a1a2b3c4d";
+
+  it("untrusted → grant → restricted shell-escape needs confirmation → revoke", async () => {
+    setBridge(createMockBridge());
+    expect(await ipc.projectCapabilities(id)).toEqual({
+      build: false,
+      git: false,
+      shellEscape: null,
+      texlabPath: false,
+    });
+    const early = await ipc
+      .projectSetTrust({ projectId: id, change: "enableRestrictedShellEscape", confirmed: true })
+      .catch((e: IpcError) => e.appError.code);
+    expect(early).toBe("NOT_TRUSTED");
+    expect((await ipc.projectSetTrust({ projectId: id, change: "grant", confirmed: false })).build).toBe(true);
+    const unconfirmed = await ipc
+      .projectSetTrust({ projectId: id, change: "enableRestrictedShellEscape", confirmed: false })
+      .catch((e: IpcError) => e.appError.messageKey);
+    expect(unconfirmed).toBe("error.needsConfirmation");
+    expect(
+      (await ipc.projectSetTrust({ projectId: id, change: "enableRestrictedShellEscape", confirmed: true }))
+        .shellEscape,
+    ).toBe("restricted");
+    expect(await ipc.projectSetTrust({ projectId: id, change: "revoke", confirmed: false })).toEqual({
+      build: false,
+      git: false,
+      shellEscape: null,
+      texlabPath: false,
+    });
+    expect(await ipc.projectCapabilities("not-a-uuid").catch((e: IpcError) => e.appError.code)).toBe(
+      "INVALID_ARGUMENT",
+    );
+  });
+
+  it("Rust-serialized toolchain and capability DTOs have the expected shapes", () => {
+    expect(fixtures.toolchainReport.tools.map((t) => t.state)).toEqual(["ready", "missing", "invalid"]);
+    expect(fixtures.capabilities).toEqual({ build: true, git: true, shellEscape: "restricted", texlabPath: true });
+    expect(fixtures.projectSetTrust).toMatchObject({ change: "enableRestrictedShellEscape", confirmed: true });
+  });
+});

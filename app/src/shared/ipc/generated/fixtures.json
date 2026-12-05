@@ -14,11 +14,21 @@
     "name": "LaTeX Editor",
     "version": "0.1.0"
   },
+  "capabilities": {
+    "build": true,
+    "git": true,
+    "shellEscape": "restricted",
+    "texlabPath": true
+  },
   "commands": [
     "app_info",
     "settings_get",
     "settings_update",
-    "log_csp_violation"
+    "log_csp_violation",
+    "toolchain_detect",
+    "toolchain_set_path",
+    "project_capabilities",
+    "project_set_trust"
   ],
   "logEvent": {
     "emittedAt": "2026-12-05T10:00:00Z",
@@ -32,6 +42,11 @@
     "sequence": 7,
     "workspaceGeneration": 1
   },
+  "projectSetTrust": {
+    "change": "enableRestrictedShellEscape",
+    "confirmed": true,
+    "projectId": "4b0c4c1e-8f4e-4d38-9d43-1f7a1a2b3c4d"
+  },
   "settings": {
     "editorFontSize": 16,
     "language": "es",
@@ -39,5 +54,25 @@
   },
   "settingsPatch": {
     "theme": "light"
+  },
+  "toolchainReport": {
+    "source": "default",
+    "texbinDir": "/Library/TeX/texbin",
+    "tools": [
+      {
+        "name": "pdflatex",
+        "state": "ready",
+        "version": "pdfTeX 3.14"
+      },
+      {
+        "name": "xelatex",
+        "state": "missing"
+      },
+      {
+        "name": "biber",
+        "reason": "exit 255",
+        "state": "invalid"
+      }
+    ]
   }
 }

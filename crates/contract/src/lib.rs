@@ -6,6 +6,8 @@ pub mod error;
 pub mod event;
 pub mod settings;
 pub mod system;
+pub mod toolchain;
+pub mod trust;
 
 /// Commands exposed by the backend. The frontend mock must implement exactly these.
 pub const COMMANDS: &[&str] = &[
@@ -13,6 +15,10 @@ pub const COMMANDS: &[&str] = &[
     "settings_get",
     "settings_update",
     "log_csp_violation",
+    "toolchain_detect",
+    "toolchain_set_path",
+    "project_capabilities",
+    "project_set_trust",
 ];
 
 #[cfg(test)]

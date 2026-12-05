@@ -35,3 +35,56 @@ pub fn patch_from_dto(p: c::SettingsPatch) -> d::SettingsChange {
         editor_font_size: p.editor_font_size,
     }
 }
+
+use contract::toolchain as ct;
+use contract::trust as cr;
+use domain::toolchain::ToolState;
+use domain::trust as dt;
+
+pub fn tool_status(name: &str, state: ToolState) -> ct::ToolStatus {
+    match state {
+        ToolState::Ready { version } => ct::ToolStatus {
+            name: name.into(),
+            state: ct::ToolStateKind::Ready,
+            version: Some(version),
+            reason: None,
+        },
+        ToolState::Missing => ct::ToolStatus {
+            name: name.into(),
+            state: ct::ToolStateKind::Missing,
+            version: None,
+            reason: None,
+        },
+        ToolState::Invalid { reason } => ct::ToolStatus {
+            name: name.into(),
+            state: ct::ToolStateKind::Invalid,
+            version: None,
+            reason: Some(reason),
+        },
+    }
+}
+
+pub fn capabilities_to_dto(c: dt::Capabilities) -> cr::Capabilities {
+    cr::Capabilities {
+        build: c.build,
+        git: c.git,
+        shell_escape: c.shell_escape.map(|s| match s {
+            dt::ShellEscape::Off => cr::ShellEscapeMode::Off,
+            dt::ShellEscape::Restricted => cr::ShellEscapeMode::Restricted,
+        }),
+        texlab_path: c.texlab_path,
+    }
+}
+
+pub fn trust_event(change: cr::TrustChange, confirmed: bool) -> dt::TrustEvent {
+    match change {
+        cr::TrustChange::Grant => dt::TrustEvent::Grant,
+        cr::TrustChange::Revoke => dt::TrustEvent::Revoke,
+        cr::TrustChange::EnableRestrictedShellEscape => {
+            dt::TrustEvent::EnableRestrictedShellEscape { confirmed }
+        }
+        cr::TrustChange::DisableRestrictedShellEscape => {
+            dt::TrustEvent::DisableRestrictedShellEscape
+        }
+    }
+}

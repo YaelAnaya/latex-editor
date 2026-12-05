@@ -184,9 +184,9 @@ Tauri `invoke` resolves a DTO or rejects with `AppError`; do not wrap success an
 
 | Module | Command | Additional input / output |
 |---|---|---|
-| Toolchain | `toolchain_detect`, `toolchain_set_path` | tool, selected path; version/test/status results |
+| Toolchain | `toolchain_detect`, `toolchain_set_path` | — / `{ input: { path: string \| null } }` (absolute directory or null for the platform default); `ToolchainReport { texbinDir, source: configured\|default\|none, tools: ToolStatus[] }` with ready/missing/invalid per tool (M1-05) |
 | Workspace | `project_list`, `project_create`, `project_open`, `project_close` | native selection, template/Main Document; ProjectSummary / WorkspaceState |
-| Workspace | `project_set_trust`, `project_update_settings` | trusted boolean, settings patch; updated settings |
+| Workspace | `project_capabilities`, `project_set_trust`, `project_update_settings` | projectId / `{ input: { projectId, change: grant\|revoke\|enableRestrictedShellEscape\|disableRestrictedShellEscape, confirmed } }` / settings patch; `Capabilities { build, git, shellEscape, texlabPath }` derived from Trust (`NOT_TRUSTED` without Trust, `error.needsConfirmation` without the second confirmation, M1-05) / updated settings |
 | Files | `fs_list`, `fs_read_text` | relative path; FileNode[] / DocumentSnapshot |
 | Files | `fs_create`, `fs_rename`, `fs_delete` | path, kind, newPath if applicable, UI confirmation; operation result |
 | Files | `fs_convert_utf8` | path, detected source encoding, UI confirmation; DocumentSnapshot |
