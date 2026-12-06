@@ -7,3 +7,5 @@ src-tauri/gen/
 !spikes/**/reports/*.log
 test-results/
 playwright-report/
+# TexLab sidecar, fetched by scripts/fetch-texlab.sh
+src-tauri/binaries/texlab-*

@@ -27,6 +27,8 @@ jobs:
       - name: Rust toolchain (pinned in rust-toolchain.toml)
         run: rustup show active-toolchain || rustup toolchain install
       - uses: Swatinem/rust-cache@v2
+      - name: TexLab sidecar (pinned, SHA-256 verified)
+        run: ./scripts/fetch-texlab.sh
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
       - run: pnpm typecheck

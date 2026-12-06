@@ -142,8 +142,11 @@ fn watch(app: &AppHandle, id: &ProjectId, root: &Path, generation: u32) -> Optio
 fn activate(app: &AppHandle, state: &AppState, o: Opened) -> Result<cw::WorkspaceState, AppError> {
     let id = o.state.project.id.clone();
     let generation = state.generation.fetch_add(1, Ordering::SeqCst) + 1;
-    let watcher = watch(app, &id, Path::new(&o.state.project.root_path), generation);
-    *state.open.lock().unwrap_or_else(|p| p.into_inner()) = Some((id, Box::new((o.lock, watcher))));
+    let root = Path::new(&o.state.project.root_path);
+    let watcher = watch(app, &id, root, generation);
+    *state.open.lock().unwrap_or_else(|p| p.into_inner()) =
+        Some((id.clone(), Box::new((o.lock, watcher))));
+    crate::lsp_cmds::start(app, &id, root, generation, o.state.project.trusted);
     to_dto(state, o.state)
 }
 
@@ -169,10 +172,11 @@ async fn pick_folder(
     .map_err(|_| AppError::new(ErrorCode::Internal, "error.internal"))
 }
 
-/// Before opening another folder, release the current lock and stop its watcher.
-fn release_current(state: &AppState) {
+/// Before opening another folder, release the current lock and stop its watcher and TexLab.
+fn release_current(app: &AppHandle, state: &AppState) {
     state.generation.fetch_add(1, Ordering::SeqCst);
     *state.open.lock().unwrap_or_else(|p| p.into_inner()) = None;
+    crate::lsp_cmds::stop(app);
 }
 
 #[tauri::command]
@@ -196,7 +200,7 @@ pub async fn project_open_dialog(
     let Some(path) = pick_folder(&app, title.chars().take(120).collect(), false).await? else {
         return Ok(None);
     };
-    release_current(&state);
+    release_current(&app, &state);
     let o = workspace::open_folder(&deps(&state), &path).map_err(workspace_error)?;
     activate(&app, &state, o).map(Some)
 }
@@ -208,7 +212,7 @@ pub fn project_open_recent(
     project_id: String,
 ) -> Result<cw::WorkspaceState, AppError> {
     let id = parse_id(&project_id)?;
-    release_current(&state);
+    release_current(&app, &state);
     let o = workspace::open_recent(&deps(&state), &id).map_err(workspace_error)?;
     activate(&app, &state, o)
 }
@@ -232,7 +236,7 @@ pub async fn project_create_dialog(
         bibliography: input.bibliography,
         git: input.git,
     };
-    release_current(&state);
+    release_current(&app, &state);
     let o =
         workspace::create(&deps(&state), &path, &input.title, options).map_err(workspace_error)?;
     activate(&app, &state, o).map(Some)
@@ -249,7 +253,7 @@ pub async fn project_locate_dialog(
     let Some(path) = pick_folder(&app, title.chars().take(120).collect(), false).await? else {
         return Ok(None);
     };
-    release_current(&state);
+    release_current(&app, &state);
     let o = workspace::locate(&deps(&state), &id, &path).map_err(workspace_error)?;
     activate(&app, &state, o).map(Some)
 }
@@ -267,12 +271,18 @@ pub fn project_set_main_document(
 }
 
 #[tauri::command]
-pub fn project_close(state: State<AppState>, project_id: String) -> Result<(), AppError> {
+pub fn project_close(
+    app: AppHandle,
+    state: State<AppState>,
+    project_id: String,
+) -> Result<(), AppError> {
     let id = parse_id(&project_id)?;
     let mut open = state.open.lock().unwrap_or_else(|p| p.into_inner());
     if open.as_ref().is_some_and(|(current, _)| *current == id) {
         state.generation.fetch_add(1, Ordering::SeqCst);
         *open = None; // drops the folder lock and the watcher
+        drop(open);
+        crate::lsp_cmds::stop(&app);
     }
     Ok(())
 }

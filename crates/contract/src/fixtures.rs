@@ -12,6 +12,7 @@ use crate::files::{
     DeletePreview, FileEntry, FileKind, FsChange, FsChangeKind, FsChanged, FsCreateInput,
     FsDeleteInput, FsPathInput, FsRenameInput, NewEntryKind,
 };
+use crate::lsp::{LspStateKind, LspStatus};
 use crate::session::{
     Activity, DraftAck, DraftDiscard, DraftPut, Position, RecoveryDraft, SessionLayout,
     SessionState, SessionTab,
@@ -88,7 +89,7 @@ fn round_trips_and_writes_fixtures() {
 
     let fixtures = serde_json::json!({
         "commands": COMMANDS,
-        "events": { "fsChanged": crate::files::FS_CHANGED_EVENT, "closeRequested": crate::session::CLOSE_REQUESTED_EVENT },
+        "events": { "fsChanged": crate::files::FS_CHANGED_EVENT, "closeRequested": crate::session::CLOSE_REQUESTED_EVENT, "lspState": crate::lsp::LSP_STATE_EVENT },
         "appError": error,
         "appInfo": info,
         "settings": settings,
@@ -155,6 +156,14 @@ fn round_trips_and_writes_fixtures() {
             RecoveryDraft { path: "main.tex".into(), text: "edited\n".into(), base_hash: Some("ab".repeat(32)), eol: Eol::Crlf, bom: true, updated_at: "2026-12-05T10:00:00Z".into() },
             RecoveryDraft { path: "nuevo.tex".into(), text: "".into(), base_hash: None, eol: Eol::Lf, bom: false, updated_at: "2026-12-05T10:00:01Z".into() },
         ],
+        "lspStateEvent": EventEnvelope {
+            project_id: Some("4b0c4c1e-8f4e-4d38-9d43-1f7a1a2b3c4d".into()),
+            workspace_generation: 2,
+            sequence: 3,
+            emitted_at: "2026-12-05T10:00:00Z".into(),
+            payload: LspStatus { state: LspStateKind::Failed, reason: Some("lsp.missing".into()) },
+        },
+        "lspStatus": LspStatus { state: LspStateKind::Ready, reason: None },
         "createProjectInput": CreateProjectInput { title: "Mi tesis".into(), language: TemplateLanguage::Es, bibliography: true, git: false },
         "projectSetTrust": ProjectSetTrust { project_id: "4b0c4c1e-8f4e-4d38-9d43-1f7a1a2b3c4d".into(), change: TrustChange::EnableRestrictedShellEscape, confirmed: true },
     });

@@ -1792,6 +1792,7 @@ dependencies = [
  "sha2",
  "tempfile",
  "tokio",
+ "url",
  "uuid",
 ]
 
@@ -2117,6 +2118,7 @@ dependencies = [
  "tauri-plugin-dialog",
  "tauri-plugin-opener",
  "tauri-plugin-single-instance",
+ "tokio",
 ]
 
 [[package]]

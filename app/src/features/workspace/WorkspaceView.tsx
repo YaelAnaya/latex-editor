@@ -14,6 +14,7 @@ import { Toolbar } from "./Toolbar";
 import { TrustDialog } from "./TrustDialog";
 import { useCompact } from "./useCompact";
 import { useFsWatch } from "./useFsWatch";
+import { useLspStatus } from "./useLspStatus";
 import { useWorkspaceUi } from "./workspaceStore";
 
 /** Keyboard-focusable resizer with a 9 px hit area over a 1 px line (brief §2, §5). */
@@ -113,6 +114,7 @@ function WorkspaceShell() {
   const ui = useWorkspaceUi();
   const projectId = useWorkspace((s) => s.current?.project.id);
   useFsWatch(projectId);
+  useLspStatus(projectId);
   // Tabs, panels and recovered changes come back once per opened Project.
   useEffect(() => {
     if (projectId) void beginSession(projectId);

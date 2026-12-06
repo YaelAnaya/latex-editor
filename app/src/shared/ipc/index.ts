@@ -8,6 +8,7 @@ import type { DraftDiscard } from "./generated/DraftDiscard";
 import type { DraftPut } from "./generated/DraftPut";
 import type { EventEnvelope } from "./generated/EventEnvelope";
 import type { FsChanged } from "./generated/FsChanged";
+import type { LspStatus } from "./generated/LspStatus";
 import type { NewEntryKind } from "./generated/NewEntryKind";
 import type { ProjectSetTrust } from "./generated/ProjectSetTrust";
 import type { SaveInput } from "./generated/SaveInput";
@@ -69,10 +70,15 @@ export const ipc = {
   draftList: (projectId: string) => call("draft_list", { projectId }),
   draftDiscard: (input: DraftDiscard) => call("draft_discard", { input }),
   appCloseResolve: (proceed: boolean) => call("app_close_resolve", { proceed }),
+  lspStart: (projectId: string) => call("lsp_start", { projectId }),
+  lspStop: (projectId: string) => call("lsp_stop", { projectId }),
+  lspRestart: (projectId: string) => call("lsp_restart", { projectId }),
 };
 
 /** Event name of the Project watcher stream (contract `FS_CHANGED_EVENT`). */
 export const FS_CHANGED_EVENT = "workspace://fs-changed";
+/** TexLab status stream (contract `LSP_STATE_EVENT`). */
+export const LSP_STATE_EVENT = "workspace://lsp-state";
 /** The window asks to close or the app to quit (contract `CLOSE_REQUESTED_EVENT`); answer with `appCloseResolve`. */
 export const CLOSE_REQUESTED_EVENT = "app://close-requested";
 
@@ -80,6 +86,7 @@ export const CLOSE_REQUESTED_EVENT = "app://close-requested";
 export const events = {
   onFsChanged: (handler: (env: EventEnvelope<FsChanged>) => void) =>
     bridge.listen<FsChanged>(FS_CHANGED_EVENT, handler),
+  onLspState: (handler: (env: EventEnvelope<LspStatus>) => void) => bridge.listen<LspStatus>(LSP_STATE_EVENT, handler),
   /** Not an envelope: the event carries no payload. */
   onCloseRequested: (handler: () => void) => bridge.listen<null>(CLOSE_REQUESTED_EVENT, () => handler()),
 };
@@ -111,6 +118,8 @@ export type { FileKind } from "./generated/FileKind";
 export type { FsChange } from "./generated/FsChange";
 export type { FsChanged } from "./generated/FsChanged";
 export type { LanguagePreference } from "./generated/LanguagePreference";
+export type { LspStateKind } from "./generated/LspStateKind";
+export type { LspStatus } from "./generated/LspStatus";
 export type { ProjectSummary } from "./generated/ProjectSummary";
 export type { RecoveryDraft } from "./generated/RecoveryDraft";
 export type { SaveInput } from "./generated/SaveInput";

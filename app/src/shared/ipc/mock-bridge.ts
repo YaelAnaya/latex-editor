@@ -299,6 +299,19 @@ export function defaultHandlers(): Handlers {
       return all.delete(input.path);
     },
     app_close_resolve: () => null,
+    // No language server in the mock: it reports ready so the UI flows can be exercised.
+    lsp_start: ({ projectId }) => {
+      needOpen(projectId);
+      return { state: "ready" };
+    },
+    lsp_stop: ({ projectId }) => {
+      needOpen(projectId);
+      return { state: "stopped" };
+    },
+    lsp_restart: ({ projectId }) => {
+      needOpen(projectId);
+      return { state: "starting" };
+    },
     project_open_dialog: () => {
       const p: MockProject = {
         id: newId(),

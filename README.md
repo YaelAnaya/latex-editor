@@ -125,6 +125,7 @@ Requirements: Rust 1.100.1 (installed automatically from `rust-toolchain.toml`),
 
 ```sh
 pnpm install
+pnpm fetch:texlab              # pinned TexLab sidecar into src-tauri/binaries/ (needed to build src-tauri)
 pnpm tauri dev                 # native window with hot reload
 pnpm lint && pnpm typecheck && pnpm test
 cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace
@@ -137,7 +138,7 @@ app/                    # React SPA: app/ (composition), features/<feature>, sha
 src-tauri/              # Tauri composition root and IPC handlers
 crates/domain           # models and policies, no dependencies
 crates/application      # use cases and ports
-crates/infrastructure   # adapters (filesystem, SQLite, processes)
+crates/infrastructure   # adapters (filesystem, SQLite, processes, TexLab bridge)
 spikes/                 # M0 throwaway spikes with their FINDINGS.md
 tests/fixtures/         # shared LaTeX fixtures
 ```

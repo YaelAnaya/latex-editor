@@ -14,6 +14,7 @@ import type { FsCreateInput } from "./generated/FsCreateInput";
 import type { FsDeleteInput } from "./generated/FsDeleteInput";
 import type { FsPathInput } from "./generated/FsPathInput";
 import type { FsRenameInput } from "./generated/FsRenameInput";
+import type { LspStatus } from "./generated/LspStatus";
 import type { ProjectSetTrust } from "./generated/ProjectSetTrust";
 import type { ProjectSummary } from "./generated/ProjectSummary";
 import type { RecoveryDraft } from "./generated/RecoveryDraft";
@@ -62,6 +63,9 @@ export interface CommandMap {
   draft_list: { args: { projectId: string }; result: RecoveryDraft[] };
   draft_discard: { args: { input: DraftDiscard }; result: boolean };
   app_close_resolve: { args: { proceed: boolean }; result: null };
+  lsp_start: { args: { projectId: string }; result: LspStatus };
+  lsp_stop: { args: { projectId: string }; result: LspStatus };
+  lsp_restart: { args: { projectId: string }; result: LspStatus };
 }
 
 export type Command = keyof CommandMap;
@@ -101,4 +105,7 @@ export const COMMANDS = {
   draft_list: true,
   draft_discard: true,
   app_close_resolve: true,
+  lsp_start: true,
+  lsp_stop: true,
+  lsp_restart: true,
 } satisfies Record<Command, true>;

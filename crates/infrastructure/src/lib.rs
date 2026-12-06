@@ -6,6 +6,7 @@ pub mod db;
 pub mod documents;
 pub mod folder_lock;
 pub mod folders;
+pub mod lsp;
 pub mod process;
 pub mod project_fs;
 pub mod settings_file;
