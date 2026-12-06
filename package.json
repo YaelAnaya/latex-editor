@@ -13,7 +13,8 @@
     "typecheck": "pnpm --filter app typecheck",
     "test": "pnpm --filter app test",
     "tauri": "tauri",
-    "e2e": "pnpm --filter app e2e"
+    "e2e": "pnpm --filter app e2e",
+    "fetch:texlab": "./scripts/fetch-texlab.sh"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.8",

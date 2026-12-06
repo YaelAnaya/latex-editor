@@ -35,6 +35,7 @@ Pinned versions validated by the M0 spikes (#2–#6) and used by the product fro
 | tauri-plugin-single-instance | 2.5.x | M0-05 | must be the first plugin |
 | cap-std / cap-fs-ext | 4.0.3 | M0-05 | ProjectFs |
 | lopdf | 0.48 | M0-04 | MediaBox/CropBox/Rotate |
+| url | 2.5.9 | M3-01 | `file:` URIs for the LSP bridge (already in the tree through Tauri) |
 | notify | 8.2.2 | M2-05 | Project watcher (FSEvents on macOS, inotify on Linux, ReadDirectoryChangesW on Windows); 9.0.0 skipped: two weeks old and a new major |
 | tokio | 1.x | M0-02, M0-03 | process supervision |
 
@@ -42,7 +43,7 @@ Pinned versions validated by the M0 spikes (#2–#6) and used by the product fro
 
 | Tool | Version | Validated in | Notes |
 |---|---|---|---|
-| TexLab (sidecar, GPL-3.0, ADR-0013) | 5.26.0 (`45c3ced`) | M0-02 | SHA-256 pinned per target |
+| TexLab (sidecar, GPL-3.0, ADR-0013) | 5.26.0 (`45c3ced`) | M0-02, M3-01 | SHA-256 pinned per target; `scripts/fetch-texlab.sh` puts it in `src-tauri/binaries/` (Tauri `externalBin`) |
 | TeX Live | 2026 (MacTeX 2026.0324) | M0-03 | latexmk 4.88, pdfTeX 1.40.29, XeTeX 0.999998, LuaHBTeX 1.24.0 |
 | biber | 2.21 | M0-03 | universal binary broken on macOS 27 `lipo`: detected as invalid (M0-05) |
 | SyncTeX CLI | 1.5 | M0-04 | |

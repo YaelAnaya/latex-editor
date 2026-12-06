@@ -51,7 +51,10 @@
     "draft_put",
     "draft_list",
     "draft_discard",
-    "app_close_resolve"
+    "app_close_resolve",
+    "lsp_start",
+    "lsp_stop",
+    "lsp_restart"
   ],
   "createProjectInput": {
     "bibliography": true,
@@ -115,7 +118,8 @@
   },
   "events": {
     "closeRequested": "app://close-requested",
-    "fsChanged": "workspace://fs-changed"
+    "fsChanged": "workspace://fs-changed",
+    "lspState": "workspace://lsp-state"
   },
   "fileEntries": [
     {
@@ -169,6 +173,19 @@
     "projectId": "4b0c4c1e-8f4e-4d38-9d43-1f7a1a2b3c4d",
     "sequence": 7,
     "workspaceGeneration": 1
+  },
+  "lspStateEvent": {
+    "emittedAt": "2026-12-05T10:00:00Z",
+    "payload": {
+      "reason": "lsp.missing",
+      "state": "failed"
+    },
+    "projectId": "4b0c4c1e-8f4e-4d38-9d43-1f7a1a2b3c4d",
+    "sequence": 3,
+    "workspaceGeneration": 2
+  },
+  "lspStatus": {
+    "state": "ready"
   },
   "projectSetTrust": {
     "change": "enableRestrictedShellEscape",

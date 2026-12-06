@@ -6,6 +6,7 @@ pub mod documents;
 pub mod error;
 pub mod event;
 pub mod files;
+pub mod lsp;
 pub mod session;
 pub mod settings;
 pub mod system;
@@ -46,6 +47,9 @@ pub const COMMANDS: &[&str] = &[
     "draft_list",
     "draft_discard",
     "app_close_resolve",
+    "lsp_start",
+    "lsp_stop",
+    "lsp_restart",
 ];
 
 #[cfg(test)]

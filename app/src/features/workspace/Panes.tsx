@@ -1,7 +1,10 @@
 import { useEditorStatus } from "@/features/editor/statusStore";
 import { Explorer } from "@/features/explorer/Explorer";
 import { useT } from "@/shared/i18n/i18n";
+import { Button } from "@/shared/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/shared/ui/tabs";
+import { useWorkspace } from "@/shared/workspace/workspaceStore";
+import { restartLsp, useLsp } from "./useLspStatus";
 import { useWorkspaceUi } from "./workspaceStore";
 
 function Empty({ children }: { children: React.ReactNode }) {
@@ -64,6 +67,25 @@ export function BottomPanel() {
   );
 }
 
+function LspItem() {
+  const t = useT();
+  const status = useLsp((s) => s.status);
+  const projectId = useWorkspace((s) => s.current?.project.id);
+  if (!status) return <span>{t("status.texlab")}</span>;
+  const label = t("status.texlabState").replace("{state}", t(`lsp.state.${status.state}`));
+  const reason = status.reason === "lsp.missing" || status.reason === "lsp.failed" ? t(status.reason) : undefined;
+  return (
+    <span className="flex items-center gap-1.5" title={reason}>
+      <span>{label}</span>
+      {status.state === "failed" && status.reason !== "lsp.missing" && projectId && (
+        <Button variant="link" size="sm" className="h-auto p-0 text-xs" onClick={() => void restartLsp(projectId)}>
+          {t("lsp.restart")}
+        </Button>
+      )}
+    </span>
+  );
+}
+
 export function StatusBar() {
   const t = useT();
   const st = useEditorStatus();
@@ -73,7 +95,7 @@ export function StatusBar() {
   return (
     <footer className="flex h-6 shrink-0 items-center gap-4 border-t bg-surface px-3 text-xs text-muted-foreground">
       <span>{t("status.git")}</span>
-      <span>{t("status.texlab")}</span>
+      <LspItem />
       <span>{t("status.engine")}</span>
       {position && <span>{position}</span>}
       {st.encoding && <span>{st.readOnly ? `${st.encoding} · ${t("status.readOnly")}` : st.encoding}</span>}

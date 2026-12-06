@@ -4,6 +4,7 @@
 mod dto;
 mod errors;
 mod files_cmds;
+mod lsp_cmds;
 mod session_cmds;
 mod workspace_cmds;
 
@@ -57,7 +58,9 @@ pub(crate) struct AppState {
     pub(crate) close_pending: Mutex<Option<std::time::Instant>>,
     /// Closing for real: further close/exit requests are not held back.
     pub(crate) exiting: AtomicBool,
-    toolchain: Box<dyn ToolchainConfig>,
+    pub(crate) toolchain: Box<dyn ToolchainConfig>,
+    /// The open Workspace's TexLab (M3-01).
+    pub(crate) lsp: Mutex<Option<lsp_cmds::LspSlot>>,
     pub(crate) trust: Box<dyn TrustRepository>,
     runner: Box<dyn ProcessRunner>,
     /// Serializes read-modify-write of settings.
@@ -94,7 +97,7 @@ fn settings_update(state: State<AppState>, patch: serde_json::Value) -> Result<S
 }
 
 /// Configured directory if it still exists, else the first platform default.
-fn resolve_texbin(
+pub(crate) fn resolve_texbin(
     cfg: &dyn ToolchainConfig,
 ) -> Result<(Option<std::path::PathBuf>, TexbinSource), AppError> {
     if let Some(dir) = cfg.texbin().map_err(errors::to_app_error)? {
@@ -255,6 +258,7 @@ pub fn run() {
                 close_pending: Mutex::new(None),
                 exiting: AtomicBool::new(false),
                 toolchain: Box::new(SqliteToolchainConfig::new(db.clone(), clock.clone())),
+                lsp: Mutex::new(None),
                 trust: Box::new(SqliteTrust::new(db.clone())),
                 runner: Box::new(Supervisor),
                 settings_lock: Mutex::new(()),
@@ -296,7 +300,10 @@ pub fn run() {
             session_cmds::draft_put,
             session_cmds::draft_list,
             session_cmds::draft_discard,
-            session_cmds::app_close_resolve
+            session_cmds::app_close_resolve,
+            lsp_cmds::lsp_start,
+            lsp_cmds::lsp_stop,
+            lsp_cmds::lsp_restart
         ])
         // Closing the window or quitting first lets the frontend resolve unsaved
         // changes and flush Recovery Drafts and the session (APP_FLOW §7).
