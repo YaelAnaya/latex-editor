@@ -30,6 +30,7 @@ fn plan(main: &str) -> BuildPlan {
         engine: Engine::Pdflatex,
         shell_escape: ShellEscape::Off,
         timeout: Duration::from_secs(120),
+        clean: false,
     }
 }
 
@@ -178,6 +179,53 @@ fn a_queued_request_is_replanned_when_it_starts_and_dropped_if_refused() {
     s.request(Trigger::Auto, plan("a.tex"), 1000, &ids).unwrap();
     assert_eq!(s.wake(1800, &ids, refuse), vec![Effect::Changed]);
     assert_eq!(s.view().state, ViewState::Idle);
+}
+
+#[test]
+fn a_requested_clean_survives_coalescing_until_a_build_runs_it() {
+    let ids = ids();
+    let mut s = Scheduler::new(800);
+    s.request(Trigger::Manual, plan("a.tex"), 0, &ids).unwrap();
+    let clean = BuildPlan {
+        clean: true,
+        ..plan("a.tex")
+    };
+    s.request(Trigger::Manual, clean, 1, &ids).unwrap();
+    // Later requests replace the pending plan but keep the clean.
+    s.request(Trigger::Auto, plan("a.tex"), 2, &ids).unwrap();
+    s.request(Trigger::Manual, plan("b.tex"), 3, &ids).unwrap();
+    let fx = s.finished("b1", Outcome::Succeeded, 5, &ids, KEEP);
+    let job = fx
+        .iter()
+        .find_map(|e| match e {
+            Effect::Start(j) => Some(j.clone()),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(
+        (job.plan.main_document.as_str(), job.plan.clean),
+        ("b.tex", true)
+    );
+    // Once run, the next request is not a clean one.
+    s.request(Trigger::Manual, plan("b.tex"), 6, &ids).unwrap();
+    let fx = s.finished(&job.build_id, Outcome::Succeeded, 7, &ids, KEEP);
+    assert!(
+        fx.iter()
+            .any(|e| matches!(e, Effect::Start(j) if !j.plan.clean))
+    );
+    // Cancel discards a pending clean with the rest of the queue.
+    s.request(
+        Trigger::Manual,
+        BuildPlan {
+            clean: true,
+            ..plan("b.tex")
+        },
+        8,
+        &ids,
+    )
+    .unwrap();
+    s.cancel(None);
+    assert_eq!(s.view().pending, None);
 }
 
 #[test]
@@ -815,6 +863,17 @@ fn replan_runs_the_gate_again_with_the_same_active_file() {
         "Auto build off"
     );
     assert!(replan(&f.deps(true), Trigger::Manual, &plan).is_some());
+    assert!(!plan.clean, "the gate never asks for a clean itself");
+    let clean = BuildPlan {
+        clean: true,
+        ..plan.clone()
+    };
+    assert!(
+        replan(&f.deps(true), Trigger::Manual, &clean)
+            .unwrap()
+            .clean,
+        "a requested Clean and rebuild survives the replan"
+    );
     *f.trust.lock().unwrap() = Some(Trust::Untrusted);
     assert_eq!(
         replan(&f.deps(true), Trigger::Manual, &plan),

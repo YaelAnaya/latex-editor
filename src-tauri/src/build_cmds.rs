@@ -12,6 +12,7 @@ use contract::build::{
 };
 use contract::error::{AppError, DetailValue, ErrorCode};
 use contract::event::EventEnvelope;
+use domain::build::Trigger;
 use domain::ids::ProjectId;
 use domain::toolchain::ToolState;
 use infrastructure::build::{BuildService, BuildServiceConfig, BuildSink};
@@ -215,7 +216,8 @@ fn workspace_closed() -> AppError {
 /// Manual or automatic Build of the resolved Main Document. Answers at once:
 /// `accepted` (it runs now), `queued` (behind the active Build or the
 /// debounce) or `ignored` (automatic while Auto build is off). The frontend has
-/// already saved every buffer.
+/// already saved every buffer. `clean` ("Clean and rebuild", manual only)
+/// empties the output directory in the Build's preparing phase (M4-02).
 #[tauri::command]
 pub fn build_request(
     state: State<AppState>,
@@ -228,10 +230,18 @@ pub fn build_request(
                 .detail("field", DetailValue::Text("requestId".into())),
         );
     }
+    let trigger = dto::trigger_from_dto(input.trigger);
+    let clean = input.clean.unwrap_or(false);
+    if clean && trigger != Trigger::Manual {
+        // "Clean and rebuild" is an explicit user action, never an automatic Build.
+        return Err(
+            AppError::new(ErrorCode::InvalidArgument, "error.invalidArgument")
+                .detail("field", DetailValue::Text("clean".into())),
+        );
+    }
     let (id, generation, root, _) = crate::lsp_cmds::open_workspace(&state, &input.project_id)?;
     let tools = Readiness::of(&state);
     let available = state.build_executor.available();
-    let trigger = dto::trigger_from_dto(input.trigger);
     let gate = build_uc::prepare(
         &deps(&state, &tools),
         &id,
@@ -252,11 +262,12 @@ pub fn build_request(
             status: dto::build_status_to_dto(&service.status(), available),
         }),
         Gate::Ready {
-            plan,
+            mut plan,
             main_changed,
             rejected_program,
             ..
         } => {
+            plan.clean = clean;
             let main = plan.main_document.clone();
             let engine = dto::engine_to_dto(plan.engine);
             let (d, view) = service

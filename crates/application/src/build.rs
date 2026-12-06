@@ -161,6 +161,11 @@ impl Scheduler {
             return Err(Closed);
         }
         let mut fx = Vec::new();
+        // A requested "Clean and rebuild" survives coalescing until a Build runs it.
+        let plan = BuildPlan {
+            clean: plan.clean || self.pending.as_ref().is_some_and(|p| p.plan.clean),
+            ..plan
+        };
         let disposition = match (trigger, &self.active) {
             (Trigger::Manual, None) => {
                 // A manual Build supersedes a debounced automatic one: it compiles the same disk.
@@ -527,6 +532,7 @@ pub fn prepare(
                 ShellEscape::Off
             },
             timeout: Duration::from_secs(u64::from(settings.timeout_seconds)),
+            clean: false,
         },
         main_changed,
         rejected_program,
@@ -536,8 +542,8 @@ pub fn prepare(
 
 /// The gate again for a queued request about to start (see [`Replan`]): the
 /// same checks with the same active file, so a changed engine, Main Document,
-/// timeout, shell-escape, Auto build or Trust applies. `None` when it is now
-/// refused or ignored.
+/// timeout, shell-escape, Auto build or Trust applies. A requested "Clean and
+/// rebuild" is kept. `None` when it is now refused or ignored.
 pub fn replan(d: &RequestDeps, trigger: Trigger, plan: &BuildPlan) -> Option<BuildPlan> {
     match prepare(
         d,
@@ -546,7 +552,10 @@ pub fn replan(d: &RequestDeps, trigger: Trigger, plan: &BuildPlan) -> Option<Bui
         trigger,
         plan.active_path.as_deref(),
     ) {
-        Ok(Gate::Ready { plan, .. }) => Some(plan),
+        Ok(Gate::Ready { plan: next, .. }) => Some(BuildPlan {
+            clean: plan.clean,
+            ..next
+        }),
         Ok(Gate::Ignored) | Err(_) => None,
     }
 }

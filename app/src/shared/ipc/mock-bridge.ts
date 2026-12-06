@@ -34,6 +34,11 @@ export function postToChannel(ref: unknown, message: unknown) {
 
 /** Events the mock "backend" emits go to the most recently created mock bridge. */
 let mockEmit: (event: string, env: EventEnvelope<unknown>) => void = () => {};
+/**
+ * Bumped by every new mock bridge: timers a previous bridge's mock Build left
+ * running (a test that ends mid-Build) must not emit into the next test.
+ */
+let bridgeEpoch = 0;
 
 const BUILD_STATE = "workspace://build-state";
 
@@ -209,7 +214,13 @@ export function defaultHandlers(): Handlers {
     let counter = 0;
     let timers: ReturnType<typeof setTimeout>[] = [];
     let debounce: ReturnType<typeof setTimeout> | null = null;
-    const later = (ms: number, f: () => void) => timers.push(setTimeout(f, ms));
+    const live = (f: () => void) => {
+      const epoch = bridgeEpoch;
+      return () => {
+        if (epoch === bridgeEpoch) f();
+      };
+    };
+    const later = (ms: number, f: () => void) => timers.push(setTimeout(live(f), ms));
     const emit = () => {
       if (!open) return;
       status = { ...status, pending: pending?.trigger ?? null };
@@ -264,10 +275,13 @@ export function defaultHandlers(): Handlers {
         pending = plan.trigger === "auto" && pending?.trigger === "manual" ? { ...plan, trigger: "manual" } : plan;
         if (plan.trigger === "auto" && !status.active && pending.trigger === "auto") {
           if (debounce) clearTimeout(debounce);
-          debounce = setTimeout(() => {
-            debounce = null;
-            if (pending && !status.active) start(pending);
-          }, debounceMs);
+          debounce = setTimeout(
+            live(() => {
+              debounce = null;
+              if (pending && !status.active) start(pending);
+            }),
+            debounceMs,
+          );
         }
         if (!status.active) status.state = "queued";
         emit();
@@ -344,6 +358,8 @@ export function defaultHandlers(): Handlers {
     return parts.join("/");
   };
   const requestBuild = ({ input }: { input: BuildRequest }): BuildRequestOutcome => {
+    if (input.clean && input.trigger !== "manual")
+      throw buildErr("INVALID_ARGUMENT", "error.invalidArgument", { field: "clean" });
     needOpen(input.projectId);
     const p = projects.get(input.projectId);
     if (!p) throw notFound();
@@ -712,6 +728,7 @@ export function defaultHandlers(): Handlers {
 }
 
 export function createMockBridge(overrides: Partial<Handlers> = {}) {
+  bridgeEpoch += 1;
   const handlers: Handlers = { ...defaultHandlers(), ...overrides };
   const listeners = new Map<string, Set<(env: EventEnvelope<unknown>) => void>>();
   const bridge: IpcBridge & { emit<T>(event: string, env: EventEnvelope<T>): void; handlers: Handlers } = {

@@ -101,6 +101,11 @@ pub struct BuildRequest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub active_path: Option<String>,
+    /// "Clean and rebuild" (M4-02): empty the Main Document's output directory
+    /// (auxiliaries) before this Build. Manual requests only; absent = false.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub clean: Option<bool>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]

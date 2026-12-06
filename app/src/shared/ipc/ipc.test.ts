@@ -4,7 +4,7 @@ import { IpcError, isAppError, toAppError } from "./errors";
 import { createSequenceTracker } from "./events";
 import fixtures from "./generated/fixtures.json";
 import { BUILD_STATE_EVENT, FS_CHANGED_EVENT, ipc, setBridge } from "./index";
-import { createMockBridge } from "./mock-bridge";
+import { createMockBridge, mockBuildTiming } from "./mock-bridge";
 import { isAppInfo, isSettings } from "./validate";
 
 describe("IPC contract (fixtures written by crates/contract)", () => {
@@ -32,13 +32,14 @@ describe("IPC contract (fixtures written by crates/contract)", () => {
     expect(fixtures.fsChangedEvent.payload.changes[1]).not.toHaveProperty("diskHash");
   });
 
-  it("Build DTOs (M4-01): request, outcome, state event and settings", () => {
+  it("Build DTOs (M4-01, clean M4-02): request, outcome, state event and settings", () => {
     expect(fixtures.events.buildState).toBe(BUILD_STATE_EVENT);
     expect(fixtures.buildRequest).toEqual({
       projectId: "4b0c4c1e-8f4e-4d38-9d43-1f7a1a2b3c4d",
       trigger: "manual",
       requestId: "r1",
       activePath: "capítulos/intro.tex",
+      clean: true,
     });
     expect(fixtures.buildStateEvent).toMatchObject({
       sequence: 5,
@@ -79,6 +80,26 @@ describe("IPC contract (fixtures written by crates/contract)", () => {
     const err = await ipc.buildRequest({ projectId: id, trigger: "manual", requestId: "r" }).catch((e: unknown) => e);
     expect((err as IpcError).appError.code).toBe("NOT_TRUSTED");
     expect((await ipc.buildStatus(id)).state).toBe("idle");
+  });
+
+  it("a mock Build left running by one bridge never emits into the next one", async () => {
+    const saved = { ...mockBuildTiming };
+    Object.assign(mockBuildTiming, { preparing: 5, running: 5, validating: 5, canceling: 5 });
+    try {
+      setBridge(createMockBridge());
+      const ws = await ipc.projectOpenDialog("Open");
+      const id = ws?.project.id ?? "";
+      await ipc.projectSetTrust({ projectId: id, change: "grant", confirmed: false });
+      await ipc.buildRequest({ projectId: id, trigger: "manual", requestId: "r" });
+      // The next test's bridge: the first Build's phase timers must stay silent.
+      const next = createMockBridge();
+      const seen: unknown[] = [];
+      await next.listen(BUILD_STATE_EVENT, (env) => seen.push(env));
+      await new Promise((r) => setTimeout(r, 60));
+      expect(seen).toEqual([]);
+    } finally {
+      Object.assign(mockBuildTiming, saved);
+    }
   });
 });
 

@@ -49,7 +49,7 @@ pub fn ignored(rel: &str) -> bool {
     rel.split('/').any(|c| HIDDEN.contains(&c)) || rel.rsplit('/').next().is_some_and(is_temp_name)
 }
 
-fn is_temp_name(name: &str) -> bool {
+pub(crate) fn is_temp_name(name: &str) -> bool {
     let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
     let Some((_, tail)) = name
         .strip_prefix('.')

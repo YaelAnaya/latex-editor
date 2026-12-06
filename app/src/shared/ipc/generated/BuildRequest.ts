@@ -9,4 +9,9 @@ export type BuildRequest = { projectId: string, trigger: BuildTrigger,
 /**
  * Correlates the answer with the request (≤ 64 characters).
  */
-requestId: string, activePath?: string, };
+requestId: string, activePath?: string, 
+/**
+ * "Clean and rebuild" (M4-02): empty the Main Document's output directory
+ * (auxiliaries) before this Build. Manual requests only; absent = false.
+ */
+clean?: boolean, };

@@ -7,7 +7,7 @@
 use application::build::{Closed, Disposition, Effect, Scheduler, View};
 use application::ports::{
     BoxFuture, BuildExecutor, BuildJob, BuildPlan, BuildProgress, BuildRecord, BuildRepository,
-    Cancel, Clock, IdGenerator,
+    BuildRunner, Cancel, Clock, IdGenerator, SnapshotError, Snapshotter,
 };
 use domain::build::{Outcome, Phase, Status, Trigger};
 use std::collections::HashMap;
@@ -291,6 +291,98 @@ impl BuildExecutor for UnavailableExecutor {
                 error_code: "TOOL_MISSING".into(),
             }
         })
+    }
+}
+
+/// The executor that M4-03 completes: the `preparing` phase syncs the
+/// snapshot (M4-02) off the async runtime, under the workspace operation lock;
+/// the lock is released before the runner (latexmk, M4-03) compiles the
+/// frozen copy. Available only when the runner is. The manifest of a Build
+/// that fails or is canceled is discarded and `build.manifest_key` cleared.
+pub struct SnapshotExecutor {
+    snapshots: Arc<dyn Snapshotter>,
+    runner: Arc<dyn BuildRunner>,
+    repo: Arc<dyn BuildRepository>,
+}
+
+impl SnapshotExecutor {
+    pub fn new(
+        snapshots: Arc<dyn Snapshotter>,
+        runner: Arc<dyn BuildRunner>,
+        repo: Arc<dyn BuildRepository>,
+    ) -> Self {
+        Self {
+            snapshots,
+            runner,
+            repo,
+        }
+    }
+}
+
+impl BuildExecutor for SnapshotExecutor {
+    fn available(&self) -> bool {
+        self.runner.available()
+    }
+
+    fn execute(
+        &self,
+        job: BuildJob,
+        cancel: Cancel,
+        progress: BuildProgress,
+    ) -> BoxFuture<'_, Outcome> {
+        Box::pin(async move {
+            let snapshots = self.snapshots.clone();
+            let (j, c) = (job.clone(), cancel.clone());
+            let prepared =
+                match tokio::task::spawn_blocking(move || snapshots.prepare(&j, &c)).await {
+                    Ok(r) => r,
+                    Err(e) => {
+                        eprintln!("build: snapshot preparation stopped unexpectedly: {e}");
+                        return Outcome::Failed {
+                            error_code: "INTERNAL".into(),
+                        };
+                    }
+                };
+            let snapshot = match prepared {
+                Ok(s) => s,
+                Err(SnapshotError::Canceled) => return Outcome::Canceled,
+                Err(e) => {
+                    eprintln!("build: snapshot failed ({})", e.error_code());
+                    return Outcome::Failed {
+                        error_code: e.error_code().into(),
+                    };
+                }
+            };
+            self.record_manifest(&job.build_id, Some(&snapshot.manifest_key));
+            let (project, build_id) = (job.plan.project_id.clone(), job.build_id.clone());
+            let outcome = if cancel.is_cancelled() {
+                Outcome::Canceled
+            } else {
+                self.runner
+                    .run(job, snapshot, cancel.clone(), progress)
+                    .await
+            };
+            // Only a Build that may become an Artifact keeps its manifest. A
+            // canceled one (the scheduler also records a cancel requested
+            // after the runner succeeded as canceled) or a failed one drops
+            // it, and `build.manifest_key` is cleared so it never points at a
+            // missing file.
+            if outcome != Outcome::Succeeded || cancel.is_cancelled() {
+                let snapshots = self.snapshots.clone();
+                let (p, b) = (project, build_id.clone());
+                let _ = tokio::task::spawn_blocking(move || snapshots.discard(&p, &b)).await;
+                self.record_manifest(&build_id, None);
+            }
+            outcome
+        })
+    }
+}
+
+impl SnapshotExecutor {
+    fn record_manifest(&self, build_id: &str, key: Option<&str>) {
+        if let Err(e) = self.repo.set_manifest_key(build_id, key) {
+            eprintln!("build: could not record the manifest: {e}");
+        }
     }
 }
 

@@ -9,7 +9,7 @@
 | LaTeX files, BibTeX, assets | User / filesystem | Project Folder |
 | Buffer, undo, active selection | CodeMirror | Memory; Recovery Draft for recovery |
 | Projects, preferences, tabs, Recovery Drafts | Rust / SQLite | appData/workspace.sqlite3 |
-| Build, logs, PDF, SyncTeX, manifest | Rust | appCache/projects/<projectId>/main/<mainKey>/ (src and out persistent, ADR-0012) and appCache/projects/<projectId>/artifacts/<buildId>/ |
+| Build, logs, PDF, SyncTeX, manifest | Rust | appCache/projects/<projectId>/main/<mainKey>/ (persistent `src` snapshot with its output directory `src/<Main Document dir>/_latex-editor-out`, ADR-0012) and appCache/projects/<projectId>/artifacts/<buildId>/ (manifest, then PDF + SyncTeX) |
 | Processes, requests, queue | Rust | Memory; abandoned jobs marked at startup |
 | Git | Git repository | Local `.git`; never duplicate the index/commits in SQLite |
 | Bibliography/outline/diagnostics | LSP or parser / build | Derived in-memory indexes; not authoritative entities |
@@ -187,8 +187,9 @@ interface Artifact {
 interface SyncBox { page: number; x: number; y: number; width: number; height: number }
 // page 1-based; geometry in canonical unrotated page coordinates (top-left, points).
 interface BuildRequest { projectId: ProjectId; trigger: 'manual'|'auto'; requestId: string;
-  activePath?: RelativePath } // backend resolves the Main Document via `% !TEX root` of activePath,
+  activePath?: RelativePath; // backend resolves the Main Document via `% !TEX root` of activePath,
   // otherwise the Project's active Main Document (owner decision, M4-01: never the active file itself)
+  clean?: boolean } // M4-02 "Clean and rebuild": empty the output directory first; manual only (auto + clean = INVALID_ARGUMENT)
 // M4-01. Runtime states `queued`/`canceling` are never stored; `available` is false until a runner exists (M4-03).
 interface BuildStatus { state: 'idle'|'queued'|'preparing'|'running'|'validating'|'canceling';
   active: { buildId: BuildId; trigger: 'manual'|'auto'; mainDocument: RelativePath; engine: Engine } | null;
@@ -229,7 +230,7 @@ Tauri `invoke` resolves a DTO or rejects with `AppError`; do not wrap success an
 | Language | `lsp_connect`, `lsp_send` | Transport for `@codemirror/lsp-client` (M3-02, replaces the planned `lsp_open/change/save/close`): `lsp_connect { projectId, onMessage: Channel<string> }` → `LspConnection { rootUri }` (canonical, ends in `/`); the bridge's responses and notifications stream into the channel (a reconnect replaces it). `lsp_send { projectId, message }` passes one JSON-RPC message (≤ 2 × 5 MiB + 64 KiB) to the bridge, which validates it; with no server running, requests are answered with an error at once |
 | Language | `lsp_complete`, `lsp_hover`, `lsp_definition`, `lsp_references`, `lsp_symbols` | path, version, position depending on method, requestId; typed DTO and version |
 | Language | `lsp_cancel` | requestId; ACK |
-| Build | `build_request`, `build_cancel`, `build_status`, `build_logs` | `{ input: BuildRequest }` → `BuildRequestOutcome`; `{ input: { projectId, buildId? } }` → `BuildStatus` (cancels the active Build, only `buildId` if given, and always discards the pending request); `{ projectId }` → `BuildStatus` (snapshot after subscribing to `workspace://build-state`); log cursor → bounded chunk (M4-04). `build_request` checks, in order: open Workspace (`PROJECT_BUSY`), Trust (`NOT_TRUSTED`), Main Document (`NOT_FOUND` `build.noMainDocument` with `details.action = chooseMainDocument`; `INVALID_ARGUMENT` `build.invalidRoot` when `% !TEX root` leaves the Project or names no `.tex` file), latexmk and the resolved engine (`TOOL_MISSING` `build.toolMissing` with `details.tool`, judged from the last detection of the same TeX bin directory or the executable's presence, never by running it), and the runner (`TOOL_MISSING` `build.unavailable` until M4-03). Only then is a `% !TEX root` Main Document persisted. The frontend runs `fs_save_all` first, after waiting for saves already in flight, and sends nothing if any file fails (M4-01) |
+| Build | `build_request`, `build_cancel`, `build_status`, `build_logs` | `{ input: BuildRequest }` → `BuildRequestOutcome`; `{ input: { projectId, buildId? } }` → `BuildStatus` (cancels the active Build, only `buildId` if given, and always discards the pending request); `{ projectId }` → `BuildStatus` (snapshot after subscribing to `workspace://build-state`); log cursor → bounded chunk (M4-04). `build_request` checks, in order: open Workspace (`PROJECT_BUSY`), Trust (`NOT_TRUSTED`), Main Document (`NOT_FOUND` `build.noMainDocument` with `details.action = chooseMainDocument`; `INVALID_ARGUMENT` `build.invalidRoot` when `% !TEX root` leaves the Project or names no `.tex` file), latexmk and the resolved engine (`TOOL_MISSING` `build.toolMissing` with `details.tool`, judged from the last detection of the same TeX bin directory or the executable's presence, never by running it), and the runner (`TOOL_MISSING` `build.unavailable` until M4-03). Only then is a `% !TEX root` Main Document persisted. `clean: true` ("Clean and rebuild", M4-02) is accepted only with `trigger: "manual"` (`INVALID_ARGUMENT` with `details.field = clean` otherwise); it survives coalescing until a Build runs it (a later request replacing the pending one keeps it; cancel discards it with the queue) and empties the output directory in that Build's `preparing` phase. The frontend runs `fs_save_all` first, after waiting for saves already in flight, and sends nothing if any file fails (M4-01) |
 | PDF | `artifact_get`, `artifact_read_pdf`, `artifact_ack`, `artifact_export` | artifactId, valid/invalid ACK, native destination; metadata/binary |
 | Sync | `sync_forward`, `sync_inverse` | artifactId, path/position or page/x/y, current hash; SyncBox[] / Location[] |
 | Bibliography | `bib_list`, `bib_validate_entry` | filter, key/type/fields, buffer versions; entries/errors/generated code |
@@ -262,14 +263,26 @@ Recovery Drafts (M2-06, FR-12/NFR-04): the frontend writes a draft at most 1 s a
   "schemaVersion": 1,
   "buildId": "<uuid>",
   "projectId": "<uuid>",
-  "rootTex": "main.tex",
+  "rootTex": "thesis/main.tex",
   "engine": "pdflatex",
   "shellEscape": "off",
-  "entries": [ { "path": "main.tex", "sha256": "<64 hex>" } ],
-  "snapshotRootKey": "src",
-  "outputRootKey": "out",
-  "tools": { "latexmk": "<version>", "engine": "<version>" }
+  "entries": [ { "path": "thesis/main.tex", "sha256": "<64 hex>" } ],
+  "mainKey": "main-<24 hex>",
+  "snapshotRootKey": "main/<mainKey>/src",
+  "outputRootKey": "main/<mainKey>/src/thesis/_latex-editor-out",
+  "tools": { "latexmk": "<version> | null", "engine": "<version> | null" }
 }
 ```
+
+Cache layout (ADR-0012, implemented in M4-02 by `crates/infrastructure/src/snapshot.rs` behind the `Snapshotter` port):
+
+```text
+appCache/projects/<projectId>/main/<mainKey>/snapshot.json                       incremental sync state (internal)
+appCache/projects/<projectId>/main/<mainKey>/src/                                the snapshot (Project-relative paths)
+appCache/projects/<projectId>/main/<mainKey>/src/<Main Document dir>/_latex-editor-out/   output directory (auxiliaries)
+appCache/projects/<projectId>/artifacts/<buildId>/manifest.json                  the Build's manifest
+```
+
+Keys are relative to `appCache/projects/<projectId>/`. `mainKey` is a single path component derived from the Main Document's Project-relative path (a readable ASCII stem plus the first 24 hex digits of its SHA-256), so each Main Document has its own snapshot and output directory. The output directory lives inside the snapshot next to the Main Document, because the compile `cwd` is the Main Document's directory (`-cd`) and `openout_any=p` only lets TeX write inside the cwd tree (TRD §5); the sync never copies into it or deletes from it, and "Clean and rebuild" empties only it. Entries are sorted by path; snapshot paths equal Project paths. The manifest is written after the snapshot is verified (hash before copying, hash of the bytes copied, hash of the Project again afterwards; one retry if the Project changed, then a retryable `CONFLICT`), so it never describes bytes that were not compiled; `build.manifest_key` points at it (`artifacts/<buildId>/manifest.json`). `tools` stays `null` until the runner fills it (M4-03). A Build that fails while preparing writes no manifest; one that fails or is canceled after preparing has its manifest deleted (and its `artifacts/<buildId>/` directory when nothing else is in it) and `build.manifest_key` set back to NULL, so the column only ever points at an existing manifest of a Build that may become an Artifact. The cache sweep counts only directories that hold a PDF toward `keep_recent`, and deletes unprotected directories without one (left by a crash); callers protect Builds in flight. `rootTex` is the Main Document as requested (`build.root_tex`); `entries`, `mainKey` and the keys use the spelling in the directory listings, so a Main Document stored NFC while the file is NFD on disk (or in another letter case on a case-insensitive volume) maps to the same snapshot. Snapshot failures end the Build as `failed` with `build.error_code` `LIMIT_EXCEEDED` (more than 10,000 files or 512 MiB), `CONFLICT` (the Project kept changing), `NOT_FOUND` (the Main Document is not a regular file), `PATH_DENIED` (two Project paths differ only in letter case, or in Unicode normalization when the cache volume folds it, and would be one file in the cache) or `IO_ERROR`; cancellation while preparing ends it as `canceled` and leaves a consistent snapshot (copies are atomic and the sync state only lists what `src` holds).
 
 Private JSON record generated by the backend; do not accept a user-supplied manifest. Map the absolute SyncTeX path to a relative path only if it falls within the registered snapshot. Keep the PDF and sync pair immutable. Startup: mark preparing/running/validating Builds as interrupted, clean up temporaries only if there is no live instance that owns them; restore the Last Good Artifact if one exists and re-validate the PDF, do not rebuild automatically. Export only the selected PDF through a dialog and with overwrite confirmation. Schema migrations and fixtures are tested before implementing business logic.
