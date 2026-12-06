@@ -11,6 +11,7 @@ import { BottomPanel, PdfPane, Sidebar, StatusBar } from "./Panes";
 import { Toolbar } from "./Toolbar";
 import { TrustDialog } from "./TrustDialog";
 import { useCompact } from "./useCompact";
+import { useFsWatch } from "./useFsWatch";
 import { useWorkspaceUi } from "./workspaceStore";
 
 /** Keyboard-focusable resizer with a 9 px hit area over a 1 px line (brief §2, §5). */
@@ -83,6 +84,7 @@ function WorkspaceShell() {
   const t = useT();
   const compact = useCompact();
   const ui = useWorkspaceUi();
+  useFsWatch(useWorkspace((s) => s.current?.project.id));
 
   // Entering compact width collapses the sidebar; state is kept, nothing unmounts the editor model.
   useEffect(() => {

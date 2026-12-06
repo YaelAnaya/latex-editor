@@ -3,7 +3,7 @@ import { COMMANDS } from "./commands";
 import { IpcError, isAppError, toAppError } from "./errors";
 import { createSequenceTracker } from "./events";
 import fixtures from "./generated/fixtures.json";
-import { ipc, setBridge } from "./index";
+import { FS_CHANGED_EVENT, ipc, setBridge } from "./index";
 import { createMockBridge } from "./mock-bridge";
 import { isAppInfo, isSettings } from "./validate";
 
@@ -20,6 +20,16 @@ describe("IPC contract (fixtures written by crates/contract)", () => {
     expect(isSettings(fixtures.settings)).toBe(true);
     expect(fixtures.settingsPatch).toEqual({ theme: "light" });
     expect(fixtures.logEvent).toMatchObject({ workspaceGeneration: 1, sequence: 7, payload: { stream: "stdout" } });
+    expect(fixtures.events.fsChanged).toBe(FS_CHANGED_EVENT);
+    expect(fixtures.fsChangedEvent).toMatchObject({
+      workspaceGeneration: 2,
+      sequence: 0,
+      payload: {
+        rescan: false,
+        changes: [{ path: "capítulos/intro.tex", kind: "file" }, { kind: "removed" }, { kind: "dir" }],
+      },
+    });
+    expect(fixtures.fsChangedEvent.payload.changes[1]).not.toHaveProperty("diskHash");
   });
 });
 

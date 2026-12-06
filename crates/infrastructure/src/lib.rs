@@ -10,3 +10,4 @@ pub mod process;
 pub mod project_fs;
 pub mod settings_file;
 pub mod version;
+pub mod watcher;

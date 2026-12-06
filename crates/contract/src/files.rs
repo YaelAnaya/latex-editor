@@ -76,3 +76,42 @@ pub struct FsDeleteInput {
     /// The `total` the user confirmed; the delete aborts if the contents changed.
     pub expected_entries: u32,
 }
+
+/// Event name of the Project watcher stream (`EventEnvelope<FsChanged>`).
+pub const FS_CHANGED_EVENT: &str = "workspace://fs-changed";
+
+/// What is at a changed path now (resolved after the debounce, not the raw OS event).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "lowercase")]
+#[ts(export)]
+pub enum FsChangeKind {
+    File,
+    Dir,
+    Removed,
+    /// Symlink or special file: only its listing is refreshed.
+    Other,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct FsChange {
+    /// Project-relative, `/`-separated ("" = the Project Folder itself).
+    pub path: String,
+    pub kind: FsChangeKind,
+    /// SHA-256 of a regular file up to the 5 MiB text limit: equal to the buffer's
+    /// base hash means nothing new (our own save, or a touch).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub disk_hash: Option<String>,
+}
+
+/// One debounced batch. `rescan`: events were lost (overflow, burst or watcher
+/// error); refresh every listing and re-check every open buffer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct FsChanged {
+    pub changes: Vec<FsChange>,
+    pub rescan: bool,
+}

@@ -164,10 +164,12 @@ export const en = {
   "editor.conflictBody":
     "{file} changed outside the editor after you opened it. Compare both versions, reload the one on disk, or keep your copy.",
   "editor.conflictDeletedTitle": "File deleted on disk",
-  "editor.conflictDeletedBody": "{file} was deleted or moved outside the editor. Keep your copy to save it again.",
+  "editor.conflictDeletedBody":
+    "{file} was deleted or moved outside the editor. Keep your copy to save it again, or close the tab.",
   "editor.conflictCompare": "Compare",
   "editor.conflictReload": "Reload from disk",
   "editor.conflictKeep": "Keep my copy",
+  "editor.conflictClose": "Close tab",
   "editor.conflictMine": "Your copy",
   "editor.conflictDisk": "On disk",
   "workspace.save": "Save",
@@ -349,10 +351,11 @@ export const es: Record<MessageKey, string> = {
     "{file} cambió fuera del editor después de abrirlo. Compara ambas versiones, recarga la del disco o conserva tu copia.",
   "editor.conflictDeletedTitle": "El archivo se eliminó del disco",
   "editor.conflictDeletedBody":
-    "{file} se eliminó o se movió fuera del editor. Conserva tu copia para guardarlo de nuevo.",
+    "{file} se eliminó o se movió fuera del editor. Conserva tu copia para guardarlo de nuevo, o cierra la pestaña.",
   "editor.conflictCompare": "Comparar",
   "editor.conflictReload": "Recargar del disco",
   "editor.conflictKeep": "Conservar mi copia",
+  "editor.conflictClose": "Cerrar pestaña",
   "editor.conflictMine": "Tu copia",
   "editor.conflictDisk": "En el disco",
   "workspace.save": "Guardar",

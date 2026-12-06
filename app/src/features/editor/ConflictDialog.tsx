@@ -44,7 +44,7 @@ function Compare({ conflict, mineLabel, diskLabel }: { conflict: Conflict; mineL
 /** One conflict at a time (FR-12): Compare / Reload from disk / Keep my copy. No silent overwrite. */
 export function ConflictDialog() {
   const t = useT();
-  const { conflicts, reload, keepMine, dismissConflict } = useEditor();
+  const { conflicts, reload, keepMine, dismissConflict, close } = useEditor();
   const conflict = conflicts[0];
   const [comparing, setComparing] = useState(false);
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new conflict starts without the comparison.
@@ -76,6 +76,11 @@ export function ConflictDialog() {
           {!deleted && (
             <Button variant="outline" onClick={() => reload(conflict.path)}>
               {t("editor.conflictReload")}
+            </Button>
+          )}
+          {deleted && (
+            <Button variant="outline" onClick={() => close(conflict.path, true)}>
+              {t("editor.conflictClose")}
             </Button>
           )}
           <Button onClick={() => keepMine(conflict.path)}>{t("editor.conflictKeep")}</Button>

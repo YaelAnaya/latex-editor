@@ -173,8 +173,11 @@ export function defaultHandlers(): Handlers {
       if (tree.has(input.to)) throw fsErr("CONFLICT", "error.alreadyExists");
       for (const k of under(input.from)) {
         const kind = tree.get(k);
+        const text = contents.get(k);
         tree.delete(k);
+        contents.delete(k);
         if (kind) tree.set(input.to + k.slice(input.from.length), kind);
+        if (text !== undefined) contents.set(input.to + k.slice(input.from.length), text);
       }
       return null;
     },
@@ -190,7 +193,10 @@ export function defaultHandlers(): Handlers {
       needOpen(input.projectId);
       const paths = under(input.path);
       if (paths.length !== input.expectedEntries) throw fsErr("CONFLICT", "error.contentsChanged");
-      for (const k of paths) tree.delete(k);
+      for (const k of paths) {
+        tree.delete(k);
+        contents.delete(k);
+      }
       return paths.length;
     },
     fs_reveal: ({ input }) => {

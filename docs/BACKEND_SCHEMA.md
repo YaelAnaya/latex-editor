@@ -159,6 +159,9 @@ interface SaveInput {
 interface SaveResult { path: RelativePath; diskHash: Hash; buffer: DocumentVersion;
   eol: 'LF'|'CRLF'; eolNormalized: boolean } // MIXED is written as the file's majority (LF on a tie)
 interface SaveOutcome { path: RelativePath; result?: SaveResult; error?: AppError }
+// Payload of `workspace://fs-changed` (M2-05). kind is what is at the path now, after the debounce.
+interface FsChange { path: RelativePath | ""; kind: "file" | "dir" | "removed" | "other"; diskHash?: Sha256 }
+interface FsChanged { changes: FsChange[]; rescan: boolean }
 interface Diagnostic {
   id: string; source: 'lsp'|'build'; severity: 'error'|'warning'|'info'|'hint';
   message: string; code?: string; location?: Location;
@@ -212,6 +215,8 @@ Bibliography: the buffer index is updated by document commands even if the LSP i
 ## 5. Events and concurrency
 
 Events `workspace://fs-changed`, `workspace://lsp-state`, `workspace://diagnostics`, `workspace://build-state`, `workspace://artifact-candidate`, `workspace://artifact-ready`, `workspace://git-changed`. Payload envelope `{projectId, workspaceGeneration, sequence, emittedAt, payload}`; build events carry buildId, diagnostics carry path/version. `sequence` is monotonic per stream/generation; on detecting a gap, refresh the snapshot. High-frequency logs go through a Tauri Channel associated with buildId `{stream, offset, text, truncated}` with a bounded buffer; `build_logs` allows resuming. Subscribe before requesting the snapshot; reconcile by sequence. Unsubscribe on close and reject events from a previous workspace. Do not use broadcast for sensitive text if there are additional windows. States are derived from the backend, not optimistic for build/Git/save. Serialize per document and mutating operations; locks are not held while waiting on the UI. `git_commit` checks the index fingerprint before executing to avoid committing staged changes different from those reviewed; a residual external race is reported. Event handlers must not trigger save loops.
+
+`workspace://fs-changed` (M2-05): one `notify` watcher per open Workspace, started on open and dropped on close or when another Project opens (each open bumps `workspaceGeneration`; batches of an older generation are not emitted). Raw events are grouped by Project-relative path and flushed after 200 ms without events, or after 1 s of continuous events; each path is then resolved against the disk (`file` with the SHA-256 of files up to 5 MiB, `dir`, `removed`, `other` for symlinks/special files). Our own atomic-save temp files, `.git`/VCS internals, `_latex-editor-out` and OS metadata are never reported. A watcher error or overflow, or more than 1,000 paths in one batch, becomes `rescan: true` with no changes: refresh every listing and re-check every open buffer, as on a sequence gap. Own writes are recognized by hash, not by timing: a `file` change whose hash equals the buffer's last saved/read hash is ignored, and a check that arrives while that path is being saved waits for the save to settle. Clean buffers follow the disk in place (minimal diff, cursor and undo kept); a buffer with unsaved changes, or whose file is gone, gets the conflict dialog; a clean file removed and reappearing with the same hash in the same batch (an external move) keeps its tab at the new path. The frontend never saves in response to an event. The watcher only invalidates: saving stays compare-and-swap, so a missed event is still caught on write.
 
 ## 6. Build manifest and cache
 

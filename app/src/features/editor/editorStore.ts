@@ -1,15 +1,26 @@
 import { create } from "zustand";
 import { useBuffers } from "@/shared/buffers/buffersStore";
-import { type AppError, type DocumentSnapshot, IpcError, ipc, type SaveResult, toAppError } from "@/shared/ipc";
+import {
+  type AppError,
+  type DocumentSnapshot,
+  type FsChange,
+  IpcError,
+  ipc,
+  type SaveResult,
+  toAppError,
+} from "@/shared/ipc";
 import { useWorkspace } from "@/shared/workspace/workspaceStore";
 import {
+  applyDisk,
   type Buffer,
   clearBuffers,
   createBuffer,
   deleteBuffer,
   getBuffer,
+  isDirty,
   markSaved,
   publishStatus,
+  replaceBuffer,
   saveInput,
 } from "./registry";
 
@@ -27,6 +38,13 @@ export type Notice =
   | { key: "editor.saveAllFailed"; count: number };
 
 const inFlight = new Set<string>();
+/** Watcher checks that arrived while the path was being saved: re-run once the save settles. */
+const pendingChecks = new Set<string>();
+/** One disk check at a time per path. */
+const checking = new Map<string, Promise<void>>();
+
+/** `path` is `root` or inside it. */
+const under = (path: string, root: string) => path === root || path.startsWith(`${root}/`);
 
 interface EditorStore {
   tabs: string[];
@@ -53,6 +71,18 @@ interface EditorStore {
   /** Conflict resolution: write my copy over the disk version the user was shown. */
   keepMine(path: string): Promise<void>;
   dismissConflict(path: string): void;
+  /**
+   * Watcher batch (M2-05): clean buffers follow the disk, keeping their position;
+   * a buffer with unsaved changes, or whose file is gone, gets a conflict. A clean
+   * file moved elsewhere (same contents in the same batch) keeps its tab at the new path.
+   */
+  external(changes: FsChange[]): Promise<void>;
+  /** Events were lost (rescan, sequence gap): re-check every open buffer. */
+  recheckAll(): Promise<void>;
+  /** The Explorer renamed `from` to `to`: tabs at or under it follow. */
+  retarget(from: string, to: string): Promise<void>;
+  /** The Explorer deleted `path`: tabs at or under it close (deleting is blocked while they have changes). */
+  closeUnder(path: string): void;
   reset(): void;
   clearError(): void;
   clearNotice(): void;
@@ -155,7 +185,7 @@ export const useEditor = create<EditorStore>((set, get) => ({
       set({ error: asAppError(e) });
       return false;
     } finally {
-      for (const b of targets) inFlight.delete(b.path);
+      for (const b of targets) settle(b.path);
     }
   },
   async reload(path) {
@@ -163,10 +193,7 @@ export const useEditor = create<EditorStore>((set, get) => ({
     if (!projectId) return;
     try {
       const snap = await readDisk(projectId, path);
-      if (snap) {
-        createBuffer(snap);
-        set((s) => ({ revision: s.revision + 1 }));
-      }
+      if (snap) adoptDisk(snap);
       get().dismissConflict(path);
     } catch (e) {
       set({ error: asAppError(e) });
@@ -182,9 +209,55 @@ export const useEditor = create<EditorStore>((set, get) => ({
     await saveBuffer(b, projectId, conflict.disk?.diskHash ?? null);
   },
   dismissConflict: (path) => set((s) => ({ conflicts: s.conflicts.filter((c) => c.path !== path) })),
+  async external(changes) {
+    const removed = changes.filter((c) => c.kind === "removed");
+    const arrived = changes.filter((c) => c.kind === "file" || c.kind === "dir");
+    const moved = new Set<string>();
+    for (const r of removed) {
+      for (const p of get().tabs.filter((t) => under(t, r.path))) {
+        const b = getBuffer(p);
+        if (!b || isDirty(b) || inFlight.has(p)) continue;
+        for (const a of arrived) {
+          const to =
+            p === r.path
+              ? a.kind === "file"
+                ? a.path
+                : null
+              : a.kind === "dir"
+                ? a.path + p.slice(r.path.length)
+                : null;
+          if (!to || get().tabs.includes(to) || (a.kind === "file" && a.diskHash !== b.snapshot.diskHash)) continue;
+          if (await moveTab(p, to, b.snapshot.diskHash)) {
+            moved.add(p);
+            break;
+          }
+        }
+      }
+    }
+    await Promise.all(
+      get()
+        .tabs.filter((t) => !moved.has(t))
+        .map((t) => {
+          const c = changes.find((x) => x.path === t);
+          if (c) return check(t, c.kind === "file" ? (c.diskHash ?? undefined) : undefined);
+          return removed.some((r) => under(t, r.path)) ? check(t) : undefined;
+        }),
+    );
+  },
+  async recheckAll() {
+    await Promise.all(get().tabs.map((t) => check(t)));
+  },
+  async retarget(from, to) {
+    for (const t of get().tabs.filter((p) => under(p, from))) await moveTab(t, to + t.slice(from.length));
+  },
+  closeUnder(path) {
+    for (const t of get().tabs.filter((p) => under(p, path))) get().close(t, true);
+  },
   reset() {
     clearBuffers();
     inFlight.clear();
+    pendingChecks.clear();
+    checking.clear();
     set({ tabs: [], active: null, loading: null, error: null, notice: null, conflicts: [] });
   },
   clearError: () => set({ error: null }),
@@ -221,6 +294,78 @@ async function saveBuffer(b: Buffer, projectId: string, expectedDiskHash: string
     else useEditor.setState({ error: err });
     return false;
   } finally {
-    inFlight.delete(b.path);
+    settle(b.path);
   }
+}
+
+/** A save settled: run a watcher check that waited for it. */
+function settle(path: string) {
+  inFlight.delete(path);
+  if (pendingChecks.delete(path)) void check(path);
+}
+
+/** Replaces a buffer with the disk version, in place when possible (cursor, scroll, undo). */
+function adoptDisk(snap: DocumentSnapshot) {
+  if (applyDisk(snap)) return;
+  replaceBuffer(snap);
+  if (useEditor.getState().active === snap.path) useEditor.setState((s) => ({ revision: s.revision + 1 }));
+}
+
+/** Re-checks one buffer against the disk; serialized per path. `seen`: the hash the watcher reported. */
+function check(path: string, seen?: string): Promise<void> {
+  const next = (checking.get(path) ?? Promise.resolve())
+    .then(() => checkNow(path, seen))
+    .catch((e) => useEditor.setState({ error: asAppError(e) }));
+  checking.set(path, next);
+  void next.finally(() => checking.get(path) === next && checking.delete(path));
+  return next;
+}
+
+async function checkNow(path: string, seen?: string) {
+  const projectId = projectIdNow();
+  if (!projectId || !getBuffer(path)) return;
+  if (inFlight.has(path)) {
+    pendingChecks.add(path);
+    return;
+  }
+  // Our own save (recognized by its hash, not by timing) or a touch: nothing new.
+  if (seen !== undefined && seen === getBuffer(path)?.snapshot.diskHash) return;
+  const disk = await readDisk(projectId, path);
+  const b = getBuffer(path);
+  if (!b) return;
+  if (inFlight.has(path)) {
+    pendingChecks.add(path);
+    return;
+  }
+  if (disk && disk.diskHash === b.snapshot.diskHash) return;
+  if (disk && !isDirty(b)) {
+    adoptDisk(disk);
+    useEditor.getState().dismissConflict(path);
+    return;
+  }
+  // Unsaved changes, or the file is gone: never decided silently.
+  useEditor.setState((s) => ({ conflicts: [...s.conflicts.filter((c) => c.path !== path), { path, disk }] }));
+}
+
+/** Moves a clean tab to `to` (read from disk; with `expect`, only if its hash matches). */
+async function moveTab(from: string, to: string, expect?: string): Promise<boolean> {
+  const projectId = projectIdNow();
+  const old = getBuffer(from);
+  if (!projectId || !old) return false;
+  let snap: DocumentSnapshot | null;
+  try {
+    snap = await readDisk(projectId, to);
+  } catch {
+    return false;
+  }
+  if (!snap || (expect !== undefined && snap.diskHash !== expect) || getBuffer(to) || !getBuffer(from)) return false;
+  replaceBuffer(snap, old);
+  deleteBuffer(from);
+  useEditor.setState((s) => ({
+    tabs: s.tabs.map((t) => (t === from ? to : t)),
+    active: s.active === from ? to : s.active,
+    revision: s.active === from ? s.revision + 1 : s.revision,
+    conflicts: s.conflicts.filter((c) => c.path !== from),
+  }));
+  return true;
 }

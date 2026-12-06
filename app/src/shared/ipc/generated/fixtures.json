@@ -79,6 +79,9 @@
       "text": "Canción\n"
     }
   ],
+  "events": {
+    "fsChanged": "workspace://fs-changed"
+  },
   "fileEntries": [
     {
       "kind": "dir",
@@ -96,6 +99,30 @@
       "path": "link"
     }
   ],
+  "fsChangedEvent": {
+    "emittedAt": "2026-12-05T10:00:00Z",
+    "payload": {
+      "changes": [
+        {
+          "diskHash": "abababababababababababababababababababababababababababababababab",
+          "kind": "file",
+          "path": "capítulos/intro.tex"
+        },
+        {
+          "kind": "removed",
+          "path": "old.tex"
+        },
+        {
+          "kind": "dir",
+          "path": "figuras"
+        }
+      ],
+      "rescan": false
+    },
+    "projectId": "4b0c4c1e-8f4e-4d38-9d43-1f7a1a2b3c4d",
+    "sequence": 0,
+    "workspaceGeneration": 2
+  },
   "logEvent": {
     "emittedAt": "2026-12-05T10:00:00Z",
     "payload": {

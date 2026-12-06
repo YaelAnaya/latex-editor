@@ -31,6 +31,7 @@ use infrastructure::process::Supervisor;
 use infrastructure::version::CrateVersion;
 use std::any::Any;
 use std::collections::HashSet;
+use std::sync::atomic::AtomicU32;
 use std::sync::{Arc, Mutex};
 use tauri::{Manager, State};
 
@@ -42,8 +43,11 @@ pub(crate) struct AppState {
     pub(crate) locks: Box<dyn FolderLocks>,
     pub(crate) clock: Arc<dyn Clock>,
     pub(crate) ids: Box<dyn IdGenerator>,
-    /// The open Workspace and the guard holding its Project Folder lock.
+    /// The open Workspace and what lives as long as it: the Project Folder lock
+    /// and the watcher.
     pub(crate) open: Mutex<Option<(ProjectId, Box<dyn Any + Send>)>>,
+    /// Bumped each time a Workspace opens; stamps its events (BACKEND_SCHEMA §5).
+    pub(crate) generation: AtomicU32,
     toolchain: Box<dyn ToolchainConfig>,
     pub(crate) trust: Box<dyn TrustRepository>,
     runner: Box<dyn ProcessRunner>,
@@ -236,6 +240,7 @@ pub fn run() {
                 clock: clock.clone(),
                 ids: Box::new(UuidV4),
                 open: Mutex::new(None),
+                generation: AtomicU32::new(0),
                 toolchain: Box::new(SqliteToolchainConfig::new(db.clone(), clock.clone())),
                 trust: Box::new(SqliteTrust::new(db.clone())),
                 runner: Box::new(Supervisor),
