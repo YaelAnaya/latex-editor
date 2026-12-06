@@ -1,0 +1,5 @@
+# Self-contained spike: this file stops pnpm from attaching to the root workspace.
+packages:
+  - "."
+# Every resolved version (direct and transitive) must be at least 14 days old.
+minimumReleaseAge: 20160

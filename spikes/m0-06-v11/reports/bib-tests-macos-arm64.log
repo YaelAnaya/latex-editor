@@ -1,0 +1,36 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.01s
+     Running unittests src/lib.rs (target/debug/build/bibspan/f47b510fe249f4eb/out/bibspan-f47b510fe249f4eb)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/bib.rs (target/debug/build/bibspan/b8cdd964e7cc52ce/out/bib-b8cdd964e7cc52ce)
+
+running 13 tests
+test add_field_copies_indentation_and_line_endings ... ok
+test append_entry_checks_collisions_and_keeps_the_original_as_prefix ... ok
+test at_sign_in_junk_is_flagged_like_bibtex_does ... BibTeX keys for the junk-@ file: ["real", "see"]
+ok
+test bibtex_sees_the_same_entries_before_and_after_edits ... ok
+test broken_entry_is_kept_verbatim_and_parsing_recovers ... ok
+test comparison_biblatex_crate ... biblatex RawBibliography on TRICKY: Err("ParseError { span: 176..176, kind: Expected(OpeningBrace) }")
+biblatex raw keys: None
+biblatex Bibliography::parse(TRICKY) failed: ParseError { span: 176..176, kind: Expected(OpeningBrace) }
+ok
+test duplicate_keys_are_reported_case_insensitively ... ok
+test lossless_tiling_lf_crlf_bom_and_degenerate_inputs ... ok
+test no_entry_is_lost_and_kinds_are_recognized ... ok
+test remove_first_middle_last_and_only_field ... ok
+test rename_key_and_overlapping_edits ... ok
+test set_existing_field_touches_only_its_value ... ok
+test values_unknown_fields_and_resolution ... ok
+
+test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.53s
+
+   Doc-tests bibspan
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

@@ -1,0 +1,288 @@
+{
+  "tauriCsp": {
+    "violations": 612,
+    "distinct": [
+      "style-src-attr inline"
+    ],
+    "box": {
+      "w": 341,
+      "h": 43
+    },
+    "referenceBox": {
+      "w": 436,
+      "h": 94
+    },
+    "fontRequests": 20,
+    "consoleErrors": [
+      "Refused to apply a stylesheet because its hash, its nonce, or 'unsafe-inline' does not appear in the style-src directive of the Content Security Policy."
+    ]
+  },
+  "attrCsp": {
+    "violations": 0,
+    "box": {
+      "w": 436,
+      "h": 94
+    },
+    "loadedFonts": 20
+  },
+  "stylesheetShim": {
+    "violations": 0,
+    "boxesCompared": 132,
+    "sameGeometry": true,
+    "container": "container visibility=hidden",
+    "rules": 123,
+    "errors": 0,
+    "leftoverStyleAttrs": 1
+  },
+  "microtaskShim": {
+    "container": "container visibility=hidden"
+  },
+  "frozenPrototype": {
+    "box": {
+      "w": 436,
+      "h": 94
+    },
+    "latex": "\\frac{a}{b}+\\sqrt{x^2+1}+\\sum_{i=1}^{n}i+\\begin{pmatrix}1 & 0\\\\ 0 & 1\\end{pmatrix}+\\frac{y}{2}",
+    "pageErrors": 0
+  },
+  "relativeFonts": {
+    "violations": [
+      "connect-src http://localhost:4180/assets/index-CzYnqu_L.js"
+    ],
+    "fontRequests": [
+      "/mathlive/fonts/KaTeX_Main-Regular.woff2 200",
+      "/mathlive/fonts/KaTeX_Main-BoldItalic.woff2 200",
+      "/mathlive/fonts/KaTeX_Main-Bold.woff2 200",
+      "/mathlive/fonts/KaTeX_Main-Italic.woff2 200",
+      "/mathlive/fonts/KaTeX_Math-Italic.woff2 200",
+      "/mathlive/fonts/KaTeX_Math-BoldItalic.woff2 200",
+      "/mathlive/fonts/KaTeX_AMS-Regular.woff2 200",
+      "/mathlive/fonts/KaTeX_Caligraphic-Regular.woff2 200",
+      "/mathlive/fonts/KaTeX_Caligraphic-Bold.woff2 200",
+      "/mathlive/fonts/KaTeX_Fraktur-Regular.woff2 200",
+      "/mathlive/fonts/KaTeX_Fraktur-Bold.woff2 200",
+      "/mathlive/fonts/KaTeX_SansSerif-Regular.woff2 200",
+      "/mathlive/fonts/KaTeX_SansSerif-Bold.woff2 200",
+      "/mathlive/fonts/KaTeX_SansSerif-Italic.woff2 200",
+      "/mathlive/fonts/KaTeX_Script-Regular.woff2 200",
+      "/mathlive/fonts/KaTeX_Typewriter-Regular.woff2 200",
+      "/mathlive/fonts/KaTeX_Size1-Regular.woff2 200",
+      "/mathlive/fonts/KaTeX_Size2-Regular.woff2 200",
+      "/mathlive/fonts/KaTeX_Size3-Regular.woff2 200",
+      "/mathlive/fonts/KaTeX_Size4-Regular.woff2 200"
+    ]
+  },
+  "compile": {
+    "typed fraction + power": {
+      "latex": {
+        "latex": "^2+\\frac12",
+        "compiles": true
+      },
+      "latex-expanded": {
+        "latex": "^2+\\frac12",
+        "compiles": true
+      },
+      "latex-without-placeholders": {
+        "latex": "^2+\\frac12",
+        "compiles": true
+      },
+      "latex-unstyled": {
+        "latex": "^2+\\frac12",
+        "compiles": true
+      }
+    },
+    "typed incomplete fraction (placeholder)": {
+      "latex": {
+        "latex": "\\frac{a}{\\placeholder{}}",
+        "compiles": false,
+        "error": "./eq.tex:6: Undefined control sequence."
+      },
+      "latex-expanded": {
+        "latex": "\\frac{a}{\\placeholder{}}",
+        "compiles": false,
+        "error": "./eq.tex:6: Undefined control sequence."
+      },
+      "latex-without-placeholders": {
+        "latex": "\\frac{a}{}",
+        "compiles": true
+      },
+      "latex-unstyled": {
+        "latex": "\\frac{a}{\\placeholder{}}",
+        "compiles": false,
+        "error": "./eq.tex:6: Undefined control sequence."
+      }
+    },
+    "typed inline shortcuts (alpha, sqrt, pi)": {
+      "latex": {
+        "latex": "\\alpha+\\sqrt{\\left(2\\right)+\\pi}",
+        "compiles": true
+      },
+      "latex-expanded": {
+        "latex": "\\alpha+\\sqrt{\\left(2\\right)+\\pi}",
+        "compiles": true
+      },
+      "latex-without-placeholders": {
+        "latex": "\\alpha+\\sqrt{\\left(2\\right)+\\pi}",
+        "compiles": true
+      },
+      "latex-unstyled": {
+        "latex": "\\alpha+\\sqrt{\\left(2\\right)+\\pi}",
+        "compiles": true
+      }
+    },
+    "matrix": {
+      "latex": {
+        "latex": "\\begin{pmatrix} a & b \\\\ c & d \\end{pmatrix}",
+        "compiles": true,
+        "warn": [
+          "amsmath"
+        ]
+      },
+      "latex-expanded": {
+        "latex": "\\begin{pmatrix}a & b\\\\ c & d\\end{pmatrix}",
+        "compiles": true,
+        "warn": [
+          "amsmath"
+        ]
+      },
+      "latex-without-placeholders": {
+        "latex": "\\begin{pmatrix}a & b\\\\ c & d\\end{pmatrix}",
+        "compiles": true,
+        "warn": [
+          "amsmath"
+        ]
+      },
+      "latex-unstyled": {
+        "latex": "\\begin{pmatrix}a & b\\\\ c & d\\end{pmatrix}",
+        "compiles": true,
+        "warn": [
+          "amsmath"
+        ]
+      }
+    },
+    "sum, integral, limits": {
+      "latex": {
+        "latex": "\\sum_{i=1}^{n} i^2=\\int_0^1 f(x)\\,dx+\\lim_{x\\to0}\\frac{\\sin x}{x}",
+        "compiles": true
+      },
+      "latex-expanded": {
+        "latex": "\\sum_{i=1}^{n}i^2=\\int_0^1f(x)\\,dx+\\lim_{x\\to0}\\frac{\\sin x}{x}",
+        "compiles": true
+      },
+      "latex-without-placeholders": {
+        "latex": "\\sum_{i=1}^{n}i^2=\\int_0^1f(x)\\,dx+\\lim_{x\\to0}\\frac{\\sin x}{x}",
+        "compiles": true
+      },
+      "latex-unstyled": {
+        "latex": "\\sum_{i=1}^{n}i^2=\\int_0^1f(x)\\,dx+\\lim_{x\\to0}\\frac{\\sin x}{x}",
+        "compiles": true
+      }
+    },
+    "cases + text": {
+      "latex": {
+        "latex": "f(x)=\\begin{cases} 1 & \\text{if } x>0 \\\\ 0 & \\text{otherwise}\\end{cases}",
+        "compiles": true,
+        "warn": [
+          "amsmath"
+        ]
+      },
+      "latex-expanded": {
+        "latex": "f(x)=\\begin{cases}1 & \\text{if }x>0\\\\ 0 & \\text{otherwise}\\end{cases}",
+        "compiles": true,
+        "warn": [
+          "amsmath"
+        ]
+      },
+      "latex-without-placeholders": {
+        "latex": "f(x)=\\begin{cases}1 & \\text{if }x>0\\\\ 0 & \\text{otherwise}\\end{cases}",
+        "compiles": true,
+        "warn": [
+          "amsmath"
+        ]
+      },
+      "latex-unstyled": {
+        "latex": "f(x)=\\begin{cases}1 & \\text{if }x>0\\\\ 0 & \\text{otherwise}\\end{cases}",
+        "compiles": true,
+        "warn": [
+          "amsmath"
+        ]
+      }
+    },
+    "MathLive-specific macros": {
+      "latex": {
+        "latex": "\\exponentialE^{\\imaginaryI\\pi}+1=0,\\ \\differentialD x",
+        "compiles": false,
+        "error": "./eq.tex:6: Undefined control sequence."
+      },
+      "latex-expanded": {
+        "latex": "\\mathrm{e}^{\\mathrm{i}\\pi}+1=0,\\ \\mathrm{d}x",
+        "compiles": true
+      },
+      "latex-without-placeholders": {
+        "latex": "\\exponentialE^{\\imaginaryI\\pi}+1=0,\\ \\differentialD x",
+        "compiles": false,
+        "error": "./eq.tex:6: Undefined control sequence."
+      },
+      "latex-unstyled": {
+        "latex": "\\exponentialE^{\\imaginaryI\\pi}+1=0,\\ \\differentialD x",
+        "compiles": false,
+        "error": "./eq.tex:6: Undefined control sequence."
+      }
+    },
+    "sets and operators": {
+      "latex": {
+        "latex": "\\forall x\\in\\mathbb{R},\\ \\operatorname{sgn}(x)\\le|x|",
+        "compiles": true,
+        "warn": [
+          "amsmath",
+          "amssymb"
+        ]
+      },
+      "latex-expanded": {
+        "latex": "\\forall x\\in\\mathbb{R},\\ \\operatorname{\\mathrm{sgn}}(x)\\le|x|",
+        "compiles": true,
+        "warn": [
+          "amsmath",
+          "amssymb"
+        ]
+      },
+      "latex-without-placeholders": {
+        "latex": "\\forall x\\in\\mathbb{R},\\ \\operatorname{\\mathrm{sgn}}(x)\\le|x|",
+        "compiles": true,
+        "warn": [
+          "amsmath",
+          "amssymb"
+        ]
+      },
+      "latex-unstyled": {
+        "latex": "\\forall x\\in\\mathbb{R},\\ \\operatorname{\\mathrm{sgn}}(x)\\le|x|",
+        "compiles": true,
+        "warn": [
+          "amsmath",
+          "amssymb"
+        ]
+      }
+    },
+    "colour": {
+      "latex": {
+        "latex": "\\textcolor{red}{x}+\\colorbox{yellow}{y}",
+        "compiles": true
+      },
+      "latex-expanded": {
+        "latex": "\\textcolor{red}{x}+\\colorbox{yellow}{y}",
+        "compiles": true
+      },
+      "latex-without-placeholders": {
+        "latex": "\\textcolor{red}{x}+\\colorbox{yellow}{y}",
+        "compiles": true
+      },
+      "latex-unstyled": {
+        "latex": "x+\\text{y}",
+        "compiles": true,
+        "warn": [
+          "amsmath"
+        ]
+      }
+    }
+  }
+}

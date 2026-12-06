@@ -1,0 +1,17 @@
+[WebServer] [plugin builtin:vite-reporter] 
+[WebServer] (!) Some chunks are larger than 500 kB after minification. Consider:
+[WebServer] - Using dynamic import() to code-split the application
+[WebServer] - Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting
+[WebServer] - Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+
+Running 7 tests using 1 worker
+
+  ✓  1 [webkit] › e2e/mathlive.spec.ts:73:1 › Tauri CSP as-is: local assets and fonts work, only style attributes are blocked (715ms)
+  ✓  2 [webkit] › e2e/mathlive.spec.ts:105:1 › Tauri CSP + style-src-attr 'unsafe-inline': zero violations (351ms)
+  ✓  3 [webkit] › e2e/mathlive.spec.ts:123:1 › rejected: stylesheet shim keeps the Tauri CSP and every box geometry, but not inline-style semantics (801ms)
+  ✓  4 [webkit] › e2e/mathlive.spec.ts:151:1 › rejected: re-applying styles in a microtask races MathLive and hides the formula (400ms)
+  ✓  5 [webkit] › e2e/mathlive.spec.ts:162:1 › works with Object.prototype frozen (tauri.conf.json freezePrototype: true) (376ms)
+  ✓  6 [webkit] › e2e/mathlive.spec.ts:180:1 › control: a relative fontsDirectory triggers a HEAD fetch that the Tauri connect-src blocks (194ms)
+  ✓  7 [webkit] › e2e/mathlive.spec.ts:217:1 › getValue output compiles with pdflatex (per format) (10.1s)
+
+  7 passed (13.9s)

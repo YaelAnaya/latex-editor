@@ -1,0 +1,13 @@
+[package]
+name = "bibspan"
+version = "0.0.0"
+edition = "2021"
+publish = false
+description = "M0-06 spike: conservative, lossless BibTeX parser with byte spans and span-based edits (throwaway)"
+
+[dependencies]
+
+[dev-dependencies]
+# Only to compare against the maintained alternative (rejected, see FINDINGS.md).
+biblatex = "=0.12.0"
+tempfile = "=3.27.0"
