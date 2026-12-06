@@ -1,0 +1,44 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.01s
+     Running unittests src/lib.rs (target/debug/build/gitpolicy/59f11cf9c68f9c64/out/gitpolicy-59f11cf9c68f9c64)
+
+running 2 tests
+test porcelain::tests::detached_head_and_errors ... ok
+test porcelain::tests::parses_headers_all_record_types_and_hostile_paths ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/env_injection.rs (target/debug/build/gitpolicy/b742489ff76c8d1a/out/env_injection-b742489ff76c8d1a)
+
+running 1 test
+test inherited_git_env_vars_are_cleared ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.43s
+
+     Running tests/policy.rs (target/debug/build/gitpolicy/b434b98230577740/out/policy-b434b98230577740)
+
+running 14 tests
+unborn: `restore --staged` -> exit status: 128 fatal: could not resolve 'HEAD'
+test only_allowlisted_subcommands_and_read_only_config ... ok
+test classification_of_other_keys ... ok
+unborn: `rm --cached` -> exit status: 0
+test unborn_fixture_from_plain_git_init_and_unstage_alternatives ... ok
+test commit_requires_an_identity ... ok
+test unborn_repo_created_by_policy_init_full_cycle ... ok
+test parent_repo_is_scoped_to_the_project_folder ... ok
+test include_is_blocked_and_its_fsmonitor_still_overridden ... ok
+test porcelain_v2_on_real_output_renames_unicode_newlines_conflicts ... ok
+test filter_driver_blocks_the_repo_and_never_runs_through_the_api ... ok
+test core_fsmonitor_does_not_run ... ok
+test gpg_signing_program_does_not_run ... ok
+test textconv_and_external_diff_do_not_run ... ok
+test core_hookspath_in_repo_config_is_neutralized ... ok
+test hooks_in_dot_git_hooks_do_not_run ... ok
+
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.03s
+
+   Doc-tests gitpolicy
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

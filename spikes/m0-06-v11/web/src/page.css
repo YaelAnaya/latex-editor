@@ -1,0 +1,11 @@
+body {
+  font-family: system-ui, sans-serif;
+  margin: 24px;
+}
+math-field {
+  display: block;
+  font-size: 32px;
+  min-height: 80px;
+  border: 1px solid #888;
+  padding: 8px;
+}
