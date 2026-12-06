@@ -11,7 +11,7 @@ import { useWorkspace } from "@/shared/workspace/workspaceStore";
 import { ConflictDialog } from "./ConflictDialog";
 import { nonceExtension, reconfigureTheme } from "./cm/setup";
 import { useEditor } from "./editorStore";
-import { getBuffer, isDark, labelExtension, publishStatus, setContentLabel } from "./registry";
+import { getBuffer, isDark, labelExtension, publishStatus, setContentLabel, setShownView } from "./registry";
 import { useEditorStatus } from "./statusStore";
 
 const baseName = (p: string) => p.slice(p.lastIndexOf("/") + 1);
@@ -58,10 +58,12 @@ export function EditorPane() {
       state: EditorState.create({ extensions: [labelExtension(), nonceExtension] }),
     });
     view.current = v;
+    setShownView(v);
     const mo = new MutationObserver(() => reconfigureTheme(v, isDark()));
     mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
     return () => {
       mo.disconnect();
+      setShownView(null);
       v.destroy();
       view.current = null;
       shown.current = null;

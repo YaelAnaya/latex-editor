@@ -9,8 +9,8 @@ use crate::documents::{
 use crate::error::{AppError, DetailValue, ErrorCode};
 use crate::event::{EventEnvelope, LogChunk, LogStream};
 use crate::files::{
-    DeletePreview, FileEntry, FileKind, FsCreateInput, FsDeleteInput, FsPathInput, FsRenameInput,
-    NewEntryKind,
+    DeletePreview, FileEntry, FileKind, FsChange, FsChangeKind, FsChanged, FsCreateInput,
+    FsDeleteInput, FsPathInput, FsRenameInput, NewEntryKind,
 };
 use crate::settings::{LanguagePreference, Settings, SettingsPatch, ThemePreference};
 use crate::system::{AppInfo, CspViolation};
@@ -84,6 +84,7 @@ fn round_trips_and_writes_fixtures() {
 
     let fixtures = serde_json::json!({
         "commands": COMMANDS,
+        "events": { "fsChanged": crate::files::FS_CHANGED_EVENT },
         "appError": error,
         "appInfo": info,
         "settings": settings,
@@ -120,6 +121,20 @@ fn round_trips_and_writes_fixtures() {
             SaveOutcome { path: "main.tex".into(), result: Some(SaveResult { path: "main.tex".into(), disk_hash: "ef".repeat(32), buffer: DocumentVersion { generation: "g1".into(), version: 3 }, eol: Eol::Crlf, eol_normalized: true }), error: None },
             SaveOutcome { path: "intro.tex".into(), result: None, error: Some(AppError::new(ErrorCode::Conflict, "error.fileChanged")) },
         ],
+        "fsChangedEvent": EventEnvelope {
+            project_id: Some("4b0c4c1e-8f4e-4d38-9d43-1f7a1a2b3c4d".into()),
+            workspace_generation: 2,
+            sequence: 0,
+            emitted_at: "2026-12-05T10:00:00Z".into(),
+            payload: FsChanged {
+                rescan: false,
+                changes: vec![
+                    FsChange { path: "capítulos/intro.tex".into(), kind: FsChangeKind::File, disk_hash: Some("ab".repeat(32)) },
+                    FsChange { path: "old.tex".into(), kind: FsChangeKind::Removed, disk_hash: None },
+                    FsChange { path: "figuras".into(), kind: FsChangeKind::Dir, disk_hash: None },
+                ],
+            },
+        },
         "createProjectInput": CreateProjectInput { title: "Mi tesis".into(), language: TemplateLanguage::Es, bibliography: true, git: false },
         "projectSetTrust": ProjectSetTrust { project_id: "4b0c4c1e-8f4e-4d38-9d43-1f7a1a2b3c4d".into(), change: TrustChange::EnableRestrictedShellEscape, confirmed: true },
     });

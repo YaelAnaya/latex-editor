@@ -35,6 +35,7 @@ Pinned versions validated by the M0 spikes (#2–#6) and used by the product fro
 | tauri-plugin-single-instance | 2.5.x | M0-05 | must be the first plugin |
 | cap-std / cap-fs-ext | 4.0.3 | M0-05 | ProjectFs |
 | lopdf | 0.48 | M0-04 | MediaBox/CropBox/Rotate |
+| notify | 8.2.2 | M2-05 | Project watcher (FSEvents on macOS, inotify on Linux, ReadDirectoryChangesW on Windows); 9.0.0 skipped: two weeks old and a new major |
 | tokio | 1.x | M0-02, M0-03 | process supervision |
 
 ## External tools (not redistributed)

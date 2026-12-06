@@ -333,7 +333,10 @@ export function Explorer() {
             if (blocked.length) return { code: "CONFLICT", messageKey: "explorer.dirtyBlock", retryable: false };
             const to = join(parentOf(dialog.entry.path), name);
             const err = await run(() => ipc.fsRename(id, dialog.entry.path, to), dialog.entry.path);
-            if (!err) await ex.refreshAround(to).then(() => focusRow(to));
+            if (!err) {
+              await useEditor.getState().retarget(dialog.entry.path, to);
+              await ex.refreshAround(to).then(() => focusRow(to));
+            }
             return err;
           }}
         />
@@ -346,7 +349,10 @@ export function Explorer() {
           onClose={() => setDialog(null)}
           onConfirm={async (expected) => {
             const err = await run(() => ipc.fsDelete(id, dialog.entry.path, expected), dialog.entry.path);
-            if (!err) ex.select(null);
+            if (!err) {
+              useEditor.getState().closeUnder(dialog.entry.path);
+              ex.select(null);
+            }
             return err;
           }}
         />

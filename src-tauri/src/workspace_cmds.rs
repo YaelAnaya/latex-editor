@@ -5,12 +5,16 @@
 use crate::{AppState, dto, errors};
 use application::workspace::{self, Deps, Opened, WorkspaceError, WorkspaceState};
 use contract::error::{AppError, DetailValue, ErrorCode};
+use contract::event::EventEnvelope;
+use contract::files as cf;
 use contract::workspace as cw;
 use domain::ids::ProjectId;
 use domain::project::Project;
 use domain::template::{TemplateLanguage, TemplateOptions};
-use std::path::PathBuf;
-use tauri::{AppHandle, State};
+use infrastructure::watcher::{Batch, ChangeKind, ProjectWatcher};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::Ordering;
+use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 
 fn deps(state: &AppState) -> Deps<'_> {
@@ -71,10 +75,65 @@ fn to_dto(state: &AppState, s: WorkspaceState) -> Result<cw::WorkspaceState, App
     })
 }
 
-/// Keeps the new Workspace's lock; opening another Project releases the previous one.
-fn activate(state: &AppState, o: Opened) -> Result<cw::WorkspaceState, AppError> {
+fn fs_changed(b: Batch) -> cf::FsChanged {
+    cf::FsChanged {
+        rescan: b.rescan,
+        changes: b
+            .changes
+            .into_iter()
+            .map(|c| {
+                let (kind, disk_hash) = match c.kind {
+                    ChangeKind::File { disk_hash } => (cf::FsChangeKind::File, disk_hash),
+                    ChangeKind::Dir => (cf::FsChangeKind::Dir, None),
+                    ChangeKind::Removed => (cf::FsChangeKind::Removed, None),
+                    ChangeKind::Other => (cf::FsChangeKind::Other, None),
+                };
+                cf::FsChange {
+                    path: c.path,
+                    kind,
+                    disk_hash,
+                }
+            })
+            .collect(),
+    }
+}
+
+/// Watches the Project Folder and emits `workspace://fs-changed` with a sequence
+/// per Workspace generation. Batches that outlive their Workspace are dropped.
+/// Without a watcher the editor still works: saving is compare-and-swap.
+fn watch(app: &AppHandle, id: &ProjectId, root: &Path, generation: u32) -> Option<ProjectWatcher> {
+    let app = app.clone();
+    let project_id = id.as_str().to_owned();
+    let mut sequence = 0u32;
+    let started = ProjectWatcher::start(root, move |batch| {
+        let state = app.state::<AppState>();
+        if state.generation.load(Ordering::SeqCst) != generation {
+            return;
+        }
+        let envelope = EventEnvelope {
+            project_id: Some(project_id.clone()),
+            workspace_generation: generation,
+            sequence,
+            emitted_at: state.clock.now_utc(),
+            payload: fs_changed(batch),
+        };
+        sequence = sequence.wrapping_add(1);
+        if let Err(e) = app.emit(cf::FS_CHANGED_EVENT, envelope) {
+            eprintln!("watcher: emit failed: {e}");
+        }
+    });
+    started
+        .inspect_err(|e| eprintln!("watcher: not started: {e}"))
+        .ok()
+}
+
+/// Keeps the new Workspace's lock and watcher; opening another Project releases
+/// the previous ones.
+fn activate(app: &AppHandle, state: &AppState, o: Opened) -> Result<cw::WorkspaceState, AppError> {
     let id = o.state.project.id.clone();
-    *state.open.lock().unwrap_or_else(|p| p.into_inner()) = Some((id, o.lock));
+    let generation = state.generation.fetch_add(1, Ordering::SeqCst) + 1;
+    let watcher = watch(app, &id, Path::new(&o.state.project.root_path), generation);
+    *state.open.lock().unwrap_or_else(|p| p.into_inner()) = Some((id, Box::new((o.lock, watcher))));
     to_dto(state, o.state)
 }
 
@@ -100,8 +159,9 @@ async fn pick_folder(
     .map_err(|_| AppError::new(ErrorCode::Internal, "error.internal"))
 }
 
-/// Before opening another folder, release the current lock unless it is the same Project.
+/// Before opening another folder, release the current lock and stop its watcher.
 fn release_current(state: &AppState) {
+    state.generation.fetch_add(1, Ordering::SeqCst);
     *state.open.lock().unwrap_or_else(|p| p.into_inner()) = None;
 }
 
@@ -122,18 +182,19 @@ pub async fn project_open_dialog(
     };
     release_current(&state);
     let o = workspace::open_folder(&deps(&state), &path).map_err(workspace_error)?;
-    activate(&state, o).map(Some)
+    activate(&app, &state, o).map(Some)
 }
 
 #[tauri::command]
 pub fn project_open_recent(
+    app: AppHandle,
     state: State<AppState>,
     project_id: String,
 ) -> Result<cw::WorkspaceState, AppError> {
     let id = parse_id(&project_id)?;
     release_current(&state);
     let o = workspace::open_recent(&deps(&state), &id).map_err(workspace_error)?;
-    activate(&state, o)
+    activate(&app, &state, o)
 }
 
 #[tauri::command]
@@ -158,7 +219,7 @@ pub async fn project_create_dialog(
     release_current(&state);
     let o =
         workspace::create(&deps(&state), &path, &input.title, options).map_err(workspace_error)?;
-    activate(&state, o).map(Some)
+    activate(&app, &state, o).map(Some)
 }
 
 #[tauri::command]
@@ -174,7 +235,7 @@ pub async fn project_locate_dialog(
     };
     release_current(&state);
     let o = workspace::locate(&deps(&state), &id, &path).map_err(workspace_error)?;
-    activate(&state, o).map(Some)
+    activate(&app, &state, o).map(Some)
 }
 
 #[tauri::command]
@@ -194,7 +255,8 @@ pub fn project_close(state: State<AppState>, project_id: String) -> Result<(), A
     let id = parse_id(&project_id)?;
     let mut open = state.open.lock().unwrap_or_else(|p| p.into_inner());
     if open.as_ref().is_some_and(|(current, _)| *current == id) {
-        *open = None; // drops the folder lock
+        state.generation.fetch_add(1, Ordering::SeqCst);
+        *open = None; // drops the folder lock and the watcher
     }
     Ok(())
 }

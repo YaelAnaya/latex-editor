@@ -4,6 +4,8 @@ import type { Args, Command, Result } from "./commands";
 import { IpcError, toAppError } from "./errors";
 import type { CreateProjectInput } from "./generated/CreateProjectInput";
 import type { CspViolation } from "./generated/CspViolation";
+import type { EventEnvelope } from "./generated/EventEnvelope";
+import type { FsChanged } from "./generated/FsChanged";
 import type { NewEntryKind } from "./generated/NewEntryKind";
 import type { ProjectSetTrust } from "./generated/ProjectSetTrust";
 import type { SaveInput } from "./generated/SaveInput";
@@ -60,6 +62,15 @@ export const ipc = {
   fsSaveAll: (inputs: SaveInput[]) => call("fs_save_all", { inputs }),
 };
 
+/** Event name of the Project watcher stream (contract `FS_CHANGED_EVENT`). */
+export const FS_CHANGED_EVENT = "workspace://fs-changed";
+
+/** Backend event streams. Each resolves to an unsubscribe function. */
+export const events = {
+  onFsChanged: (handler: (env: EventEnvelope<FsChanged>) => void) =>
+    bridge.listen<FsChanged>(FS_CHANGED_EVENT, handler),
+};
+
 /** Forwards CSP violations to the backend log. */
 export function reportCspViolations(): void {
   addEventListener("securitypolicyviolation", (e) => {
@@ -74,14 +85,18 @@ export function reportCspViolations(): void {
 }
 
 export { IpcError, isAppError, toAppError } from "./errors";
+export { createSequenceTracker } from "./events";
 export type { AppError } from "./generated/AppError";
 export type { Capabilities } from "./generated/Capabilities";
 export type { CreateProjectInput } from "./generated/CreateProjectInput";
 export type { DeletePreview } from "./generated/DeletePreview";
 export type { DocumentSnapshot } from "./generated/DocumentSnapshot";
 export type { ErrorCode } from "./generated/ErrorCode";
+export type { EventEnvelope } from "./generated/EventEnvelope";
 export type { FileEntry } from "./generated/FileEntry";
 export type { FileKind } from "./generated/FileKind";
+export type { FsChange } from "./generated/FsChange";
+export type { FsChanged } from "./generated/FsChanged";
 export type { LanguagePreference } from "./generated/LanguagePreference";
 export type { ProjectSummary } from "./generated/ProjectSummary";
 export type { SaveInput } from "./generated/SaveInput";
