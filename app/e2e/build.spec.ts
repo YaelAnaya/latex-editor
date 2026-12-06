@@ -76,3 +76,24 @@ test("build: without Trust the controls are disabled", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Build", exact: true })).toBeDisabled();
   await expect(page.getByRole("switch", { name: "Auto build" })).toBeDisabled();
 });
+
+test("build: Clean and rebuild confirms what is cleaned, then builds (M4-02)", async ({ page }) => {
+  await openTrusted(page);
+  await expect(status(page)).toHaveText("Build: idle");
+  await page.getByRole("button", { name: "More build actions" }).click();
+  await page.getByRole("menuitem", { name: "Clean and rebuild…" }).click();
+  const dialog = page.getByRole("dialog", { name: "Clean and rebuild?" });
+  await expect(dialog).toContainText(".aux, .bbl, .toc, .log");
+  await expect(dialog).toContainText("Your Project files and the PDF you already have aren't changed.");
+  await dialog.getByRole("button", { name: "Clean and rebuild" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(status(page)).toHaveText(/Build: (preparing…|running…)/);
+  await expect(status(page)).toHaveText("Build: succeeded", { timeout: 5000 });
+  expect(await cspViolations(page)).toEqual([]);
+});
+
+test("build: without Trust Clean and rebuild is disabled too", async ({ page }) => {
+  await page.getByRole("button", { name: "Open folder" }).click();
+  await page.getByRole("button", { name: "Open for editing only" }).click();
+  await expect(page.getByRole("button", { name: "More build actions" })).toBeDisabled();
+});

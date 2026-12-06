@@ -344,6 +344,8 @@ export function defaultHandlers(): Handlers {
     return parts.join("/");
   };
   const requestBuild = ({ input }: { input: BuildRequest }): BuildRequestOutcome => {
+    if (input.clean && input.trigger !== "manual")
+      throw buildErr("INVALID_ARGUMENT", "error.invalidArgument", { field: "clean" });
     needOpen(input.projectId);
     const p = projects.get(input.projectId);
     if (!p) throw notFound();

@@ -54,6 +54,21 @@ impl BuildRepository for SqliteBuilds {
             .map_err(db_err("update build"))
         })
     }
+
+    fn set_manifest_key(
+        &self,
+        build_id: &str,
+        manifest_key: Option<&str>,
+    ) -> Result<(), AppErrorKind> {
+        self.db.write(|c| {
+            c.execute(
+                "UPDATE build SET manifest_key = ?2 WHERE id = ?1",
+                rusqlite::params![build_id, manifest_key],
+            )
+            .map(|_| ())
+            .map_err(db_err("record build manifest"))
+        })
+    }
 }
 
 /// Builds left preparing/running/validating by a crash or kill become `interrupted`.
@@ -116,6 +131,19 @@ mod tests {
         })
         .unwrap();
         assert_eq!(row(&db, "b1"), ("preparing".into(), None, None));
+        repo.set_manifest_key("b1", Some("artifacts/b1/manifest.json"))
+            .unwrap();
+        let key: Option<String> = db
+            .read(|c| {
+                Ok(
+                    c.query_row("SELECT manifest_key FROM build WHERE id = 'b1'", [], |r| {
+                        r.get(0)
+                    })
+                    .unwrap(),
+                )
+            })
+            .unwrap();
+        assert_eq!(key.as_deref(), Some("artifacts/b1/manifest.json"));
         repo.update("b1", Status::Running, None, None).unwrap();
         repo.update("b1", Status::Validating, None, None).unwrap();
         assert_eq!(row(&db, "b1").0, "validating");

@@ -32,13 +32,14 @@ describe("IPC contract (fixtures written by crates/contract)", () => {
     expect(fixtures.fsChangedEvent.payload.changes[1]).not.toHaveProperty("diskHash");
   });
 
-  it("Build DTOs (M4-01): request, outcome, state event and settings", () => {
+  it("Build DTOs (M4-01, clean M4-02): request, outcome, state event and settings", () => {
     expect(fixtures.events.buildState).toBe(BUILD_STATE_EVENT);
     expect(fixtures.buildRequest).toEqual({
       projectId: "4b0c4c1e-8f4e-4d38-9d43-1f7a1a2b3c4d",
       trigger: "manual",
       requestId: "r1",
       activePath: "capítulos/intro.tex",
+      clean: true,
     });
     expect(fixtures.buildStateEvent).toMatchObject({
       sequence: 5,

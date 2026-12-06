@@ -1,13 +1,14 @@
 import { defaultKeymap } from "@codemirror/commands";
 import { EditorState } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
-import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useEditor } from "@/features/editor/editorStore";
 import { useBuffers } from "@/shared/buffers/buffersStore";
 import {
   type AppError,
   BUILD_STATE_EVENT,
+  type BuildRequest,
   type BuildRequestOutcome,
   type BuildStatus,
   ipc,
@@ -483,5 +484,142 @@ describe("Review fixes (M4-01)", () => {
       await pending;
     });
     expect(useBuild.getState().blocked).toBeNull();
+  });
+});
+
+describe("Clean and rebuild (M4-02)", () => {
+  const more = () => screen.getByRole("button", { name: "More build actions" });
+  const openMore = () => fireEvent.keyDown(more(), { key: "Enter" });
+
+  it("asks for confirmation stating what is cleaned, then requests one manual clean Build", async () => {
+    const inputs: BuildRequest[] = [];
+    const s = spied();
+    await renderWorkspace({
+      handlers: {
+        ...s.handlers,
+        build_request: (args) => {
+          inputs.push(args.input);
+          return s.handlers.build_request?.(args) as BuildRequestOutcome;
+        },
+      },
+    });
+    await waitFor(() => expect(more()).toBeEnabled());
+    openMore();
+    await act(async () => fireEvent.click(await screen.findByRole("menuitem", { name: "Clean and rebuild…" })));
+    const dialog = await screen.findByRole("dialog", { name: "Clean and rebuild?" });
+    expect(dialog).toHaveTextContent(/auxiliary files.*\.aux, \.bbl, \.toc, \.log/);
+    expect(dialog).toHaveTextContent("Your Project files and the PDF you already have aren't changed.");
+    // Cancel: nothing is requested.
+    await act(async () => fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" })));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(inputs).toEqual([]);
+
+    openMore();
+    await act(async () => fireEvent.click(await screen.findByRole("menuitem", { name: "Clean and rebuild…" })));
+    const again = await screen.findByRole("dialog", { name: "Clean and rebuild?" });
+    await act(async () => fireEvent.click(within(again).getByRole("button", { name: "Clean and rebuild" })));
+    await waitFor(() => expect(inputs).toHaveLength(1));
+    expect(inputs[0]).toMatchObject({ trigger: "manual", clean: true });
+    await waitFor(() => expect(buildStatus()).toHaveTextContent("Build: succeeded"), { timeout: 3000 });
+    // A plain Build does not clean.
+    await act(async () => fireEvent.click(buildButton()));
+    await waitFor(() => expect(inputs).toHaveLength(2));
+    expect(inputs[1]).not.toHaveProperty("clean");
+  });
+
+  it("is disabled exactly when Build is: without Trust", async () => {
+    await renderWorkspace({ trust: false });
+    expect(more()).toBeDisabled();
+    expect(more()).toHaveAttribute("title", expect.stringMatching(/needs Trust/));
+  });
+
+  it("is disabled exactly when Build is: without a runner", async () => {
+    await renderWorkspace({
+      handlers: {
+        build_status: () => ({ state: "idle", active: null, pending: null, last: null, available: false }),
+      },
+    });
+    await waitFor(() => expect(buildButton()).toBeDisabled());
+    expect(more()).toBeDisabled();
+    expect(more()).toHaveAttribute("title", expect.stringMatching(/isn't available/));
+  });
+
+  it("the backend refuses a clean automatic request", async () => {
+    const r = await renderWorkspace();
+    const err = await ipc
+      .buildRequest({ projectId: r.id, trigger: "auto", requestId: "r", clean: true })
+      .catch((e: unknown) => e);
+    expect(err).toMatchObject({ appError: { code: "INVALID_ARGUMENT", details: { field: "clean" } } });
+  });
+
+  it("a snapshot over the limits explains the failed Build", async () => {
+    const code = "LIMIT_EXCEEDED";
+    const failed = (): BuildStatus => ({
+      state: "idle",
+      active: null,
+      pending: null,
+      available: true,
+      last: {
+        buildId: `b-${code}`,
+        trigger: "manual",
+        mainDocument: "main.tex",
+        engine: "pdflatex",
+        status: "failed",
+        errorCode: code,
+      },
+    });
+    await renderWorkspace({ handlers: { build_status: failed } });
+    expect(await screen.findByText(/more than 10,000 files or 512 MiB/)).toBeVisible();
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Dismiss" })));
+    expect(screen.queryByText(/more than 10,000 files/)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["IO_ERROR", /files couldn't be copied for building/],
+    ["NOT_FOUND", /the Main Document is no longer in the Project/],
+    ["PATH_DENIED", /differ only in letter case or accents/],
+    ["TIMEOUT", /^The build failed \(TIMEOUT\)\.$/],
+  ])("a failed Build with %s gets a notice", async (errorCode, text) => {
+    await renderWorkspace({
+      handlers: {
+        build_status: () => ({
+          state: "idle",
+          active: null,
+          pending: null,
+          available: true,
+          last: {
+            buildId: "b1",
+            trigger: "manual",
+            mainDocument: "main.tex",
+            engine: "pdflatex",
+            status: "failed",
+            errorCode,
+          },
+        }),
+      },
+    });
+    expect(await screen.findByText(text)).toBeVisible();
+  });
+
+  it("files that kept changing during the snapshot explain the failed Build", async () => {
+    await renderWorkspace({
+      handlers: {
+        build_status: () => ({
+          state: "idle",
+          active: null,
+          pending: null,
+          available: true,
+          last: {
+            buildId: "b1",
+            trigger: "auto",
+            mainDocument: "main.tex",
+            engine: "pdflatex",
+            status: "failed",
+            errorCode: "CONFLICT",
+          },
+        }),
+      },
+    });
+    expect(await screen.findByText(/files kept changing while it was being prepared/)).toBeVisible();
   });
 });

@@ -204,7 +204,7 @@ fn round_trips_and_writes_fixtures() {
         "lspStatus": LspStatus { state: LspStateKind::Ready, reason: None },
         "lspConnection": LspConnection { root_uri: "file:///Users/me/T%C3%A9sis/".into() },
         "createProjectInput": CreateProjectInput { title: "Mi tesis".into(), language: TemplateLanguage::Es, bibliography: true, git: false },
-        "buildRequest": BuildRequest { project_id: "4b0c4c1e-8f4e-4d38-9d43-1f7a1a2b3c4d".into(), trigger: BuildTrigger::Manual, request_id: "r1".into(), active_path: Some("capítulos/intro.tex".into()) },
+        "buildRequest": BuildRequest { project_id: "4b0c4c1e-8f4e-4d38-9d43-1f7a1a2b3c4d".into(), trigger: BuildTrigger::Manual, request_id: "r1".into(), active_path: Some("capítulos/intro.tex".into()), clean: Some(true) },
         "buildRequestOutcome": BuildRequestOutcome {
             request_id: "r1".into(),
             disposition: BuildDisposition::Queued,
@@ -341,6 +341,7 @@ fn command_inputs_have_no_process_fields() {
             trigger: BuildTrigger::Auto,
             request_id: "r".into(),
             active_path: Some("a.tex".into()),
+            clean: None,
         })
         .unwrap(),
         serde_json::to_value(BuildCancelInput {

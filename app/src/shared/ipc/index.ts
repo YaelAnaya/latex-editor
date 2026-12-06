@@ -125,6 +125,7 @@ export function reportCspViolations(): void {
 export { IpcError, isAppError, toAppError } from "./errors";
 export { createSequenceTracker } from "./events";
 export type { AppError } from "./generated/AppError";
+export type { BuildRequest } from "./generated/BuildRequest";
 export type { BuildRequestOutcome } from "./generated/BuildRequestOutcome";
 export type { BuildStateKind } from "./generated/BuildStateKind";
 export type { BuildStatus } from "./generated/BuildStatus";

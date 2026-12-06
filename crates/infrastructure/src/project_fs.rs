@@ -96,6 +96,11 @@ impl ProjectFs {
         &self.root_path
     }
 
+    /// The root directory handle, for walks that apply their own policy (the Build snapshot).
+    pub(crate) fn root_dir(&self) -> &Dir {
+        &self.root
+    }
+
     fn check_dirs(&self, comps: &[&str]) -> Result<(), FsError> {
         let mut prefix = PathBuf::new();
         for c in &comps[..comps.len() - 1] {

@@ -91,6 +91,7 @@ impl BuildExecutor for FakeExecutor {
 struct Repo {
     inserted: Mutex<Vec<BuildRecord>>,
     history: Mutex<HashMap<String, Vec<Status>>>,
+    manifests: Mutex<HashMap<String, String>>,
 }
 impl Repo {
     fn statuses(&self, id: &str) -> Vec<Status> {
@@ -125,6 +126,14 @@ impl BuildRepository for Repo {
             .entry(id.into())
             .or_default()
             .push(status);
+        Ok(())
+    }
+    fn set_manifest_key(&self, id: &str, key: Option<&str>) -> Result<(), AppErrorKind> {
+        let mut m = self.manifests.lock().unwrap();
+        match key {
+            Some(k) => m.insert(id.into(), k.into()),
+            None => m.remove(id),
+        };
         Ok(())
     }
 }
@@ -199,6 +208,7 @@ fn plan(main: &str) -> BuildPlan {
         engine: Engine::Pdflatex,
         shell_escape: ShellEscape::Off,
         timeout: Duration::from_secs(120),
+        clean: false,
     }
 }
 
@@ -416,4 +426,192 @@ async fn turning_auto_build_off_drops_the_pending_automatic_request() {
         h.sink.states.lock().unwrap().last().unwrap().1.pending,
         None
     );
+}
+
+// ---- The preparing phase end to end: snapshot store + a fake runner (M4-02) ----
+
+use crate::snapshot::{OperationLocks, SnapshotStore};
+use application::ports::PreparedSnapshot;
+
+/// Stands in for latexmk (M4-03): records what it was given, whether the
+/// operation lock was held and how full the output directory was, then
+/// writes an auxiliary file.
+struct FakeRunner {
+    locks: Arc<OperationLocks>,
+    seen: Mutex<Vec<(PreparedSnapshot, bool, usize)>>,
+    /// The next run fails (as latexmk exiting nonzero would).
+    fail_next: std::sync::atomic::AtomicBool,
+}
+
+impl BuildRunner for FakeRunner {
+    fn available(&self) -> bool {
+        true
+    }
+    fn run(
+        &self,
+        job: BuildJob,
+        snapshot: PreparedSnapshot,
+        _cancel: Cancel,
+        progress: BuildProgress,
+    ) -> BoxFuture<'_, Outcome> {
+        Box::pin(async move {
+            let held = self.locks.is_held(job.plan.project_id.as_str());
+            let aux = std::fs::read_dir(&snapshot.out_dir).unwrap().count();
+            progress(Phase::Running);
+            std::fs::write(snapshot.out_dir.join("main.aux"), "aux").unwrap();
+            progress(Phase::Validating);
+            self.seen.lock().unwrap().push((snapshot, held, aux));
+            if self.fail_next.swap(false, Ordering::SeqCst) {
+                return Outcome::Failed {
+                    error_code: "TOOL_FAILED".into(),
+                };
+            }
+            Outcome::Succeeded
+        })
+    }
+}
+
+async fn until(what: &str, f: impl Fn() -> bool) {
+    for _ in 0..500 {
+        if f() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("timed out waiting for {what}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_preparing_phase_syncs_the_snapshot_before_the_runner_compiles() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("Tésis");
+    std::fs::create_dir_all(root.join("cap")).unwrap();
+    std::fs::write(root.join("main.tex"), "\\documentclass{article}").unwrap();
+    std::fs::write(root.join("cap/uno.tex"), "uno").unwrap();
+    let locks = Arc::new(OperationLocks::default());
+    let store = Arc::new(SnapshotStore::new(tmp.path().join("cache"), locks.clone()));
+    let runner = Arc::new(FakeRunner {
+        locks,
+        seen: Mutex::default(),
+        fail_next: std::sync::atomic::AtomicBool::new(false),
+    });
+    let repo = Arc::new(Repo::default());
+    let sink = Arc::new(Sink::default());
+    let executor = Arc::new(SnapshotExecutor::new(store, runner.clone(), repo.clone()));
+    assert!(executor.available(), "available when the runner is");
+    let service = BuildService::start(BuildServiceConfig {
+        executor,
+        replan: Arc::new(|_, p: &BuildPlan| Some(p.clone())),
+        repo: repo.clone(),
+        clock: Arc::new(FixedClock("2026-12-06T10:00:00Z".into())),
+        ids: Arc::new(Ids::default()),
+        sink: sink.clone(),
+        debounce_ms: 300,
+        runtime: tokio::runtime::Handle::current(),
+    });
+    let plan_at = |main: &str, clean: bool| BuildPlan {
+        project_root: root.clone(),
+        clean,
+        ..plan(main)
+    };
+    let done = |n: usize| sink.completed.lock().unwrap().len() >= n;
+
+    service
+        .request(Trigger::Manual, plan_at("main.tex", false))
+        .unwrap();
+    until("the first Build", || done(1)).await;
+    assert_eq!(
+        sink.states.lock().unwrap()[0].1.state,
+        ViewState::Preparing,
+        "the snapshot runs in the preparing phase"
+    );
+    assert_eq!(
+        repo.statuses("b1"),
+        [
+            Status::Preparing,
+            Status::Running,
+            Status::Validating,
+            Status::Succeeded
+        ]
+    );
+    assert_eq!(
+        repo.manifests.lock().unwrap().get("b1").map(String::as_str),
+        Some("artifacts/b1/manifest.json")
+    );
+    {
+        let seen = runner.seen.lock().unwrap();
+        let (snap, held, aux) = &seen[0];
+        assert!(!held, "the operation lock is released before compiling");
+        assert_eq!(*aux, 0);
+        assert_eq!(snap.root_rel, "main.tex");
+        assert!(snap.cwd.join("cap/uno.tex").is_file());
+        assert_eq!(snap.manifest.entries.len(), 2);
+        assert_eq!(snap.stats.copied, 2);
+    }
+
+    // Warm: the auxiliaries of the last Build are there.
+    service
+        .request(Trigger::Manual, plan_at("main.tex", false))
+        .unwrap();
+    until("the second Build", || done(2)).await;
+    // Clean and rebuild: the output directory is empty when the runner starts.
+    service
+        .request(Trigger::Manual, plan_at("main.tex", true))
+        .unwrap();
+    until("the clean Build", || done(3)).await;
+    {
+        let seen = runner.seen.lock().unwrap();
+        assert_eq!(
+            seen.iter()
+                .map(|(s, _, aux)| (s.stats.copied, s.stats.cleaned, *aux))
+                .collect::<Vec<_>>(),
+            [(2, false, 0), (0, false, 1), (0, true, 0)]
+        );
+    }
+
+    // A snapshot failure ends the Build in preparing; the runner never starts.
+    service
+        .request(Trigger::Manual, plan_at("gone.tex", false))
+        .unwrap();
+    until("the failed Build", || {
+        sink.states.lock().unwrap().last().is_some_and(|(_, v)| {
+            v.state == ViewState::Idle && v.last.as_ref().is_some_and(|l| l.build_id == "b4")
+        })
+    })
+    .await;
+    assert_eq!(repo.statuses("b4"), [Status::Preparing, Status::Failed]);
+    let last = sink
+        .states
+        .lock()
+        .unwrap()
+        .last()
+        .unwrap()
+        .1
+        .last
+        .clone()
+        .unwrap();
+    assert_eq!(last.error_code.as_deref(), Some("NOT_FOUND"));
+    assert_eq!(runner.seen.lock().unwrap().len(), 3);
+    assert!(!repo.manifests.lock().unwrap().contains_key("b4"));
+
+    // A Build that fails after preparing drops its manifest-only directory and
+    // clears `build.manifest_key`; a succeeded one keeps both.
+    runner.fail_next.store(true, Ordering::SeqCst);
+    service
+        .request(Trigger::Manual, plan_at("main.tex", false))
+        .unwrap();
+    until("the failing Build", || {
+        repo.statuses("b5").last() == Some(&Status::Failed)
+    })
+    .await;
+    let artifacts = tmp
+        .path()
+        .join("cache/projects")
+        .join(plan("x").project_id.as_str())
+        .join("artifacts");
+    until("the discarded manifest", || !artifacts.join("b5").exists()).await;
+    assert!(!repo.manifests.lock().unwrap().contains_key("b5"));
+    assert!(artifacts.join("b1/manifest.json").is_file());
+    assert!(repo.manifests.lock().unwrap().contains_key("b1"));
+    service.close();
 }

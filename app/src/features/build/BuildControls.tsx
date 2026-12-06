@@ -1,10 +1,12 @@
-import { Play, Square } from "lucide-react";
-import { useId } from "react";
+import { ChevronDown, Play, Square } from "lucide-react";
+import { useId, useState } from "react";
 import { useErrorText, useT } from "@/shared/i18n/i18n";
 import type { MessageKey } from "@/shared/i18n/messages";
 import type { BuildStatus, Engine } from "@/shared/ipc";
 import { useOpenSettings } from "@/shared/settings/navigation";
 import { Button } from "@/shared/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/shared/ui/dialog";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/shared/ui/dropdown-menu";
 import { Label } from "@/shared/ui/label";
 import { Switch } from "@/shared/ui/switch";
 import { useWorkspace } from "@/shared/workspace/workspaceStore";
@@ -42,6 +44,7 @@ export function BuildControls({ compact }: { compact: boolean }) {
         <Play className="size-4" aria-hidden />
         {t("workspace.build")}
       </Button>
+      <CleanAndRebuild disabled={!current || !!reason} title={reason} />
       {(busy || !!status?.pending) && (
         <Button
           size="sm"
@@ -69,6 +72,58 @@ export function BuildControls({ compact }: { compact: boolean }) {
         />
         {!compact && <Label htmlFor={autoId}>{t("workspace.auto")}</Label>}
       </div>
+    </>
+  );
+}
+
+/**
+ * "Clean and rebuild" (M4-02): a menu next to Build, enabled exactly when Build
+ * is, with a confirmation stating what is cleaned (only the output directory).
+ */
+function CleanAndRebuild({ disabled, title }: { disabled: boolean; title: string | undefined }) {
+  const t = useT();
+  const [confirming, setConfirming] = useState(false);
+  return (
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button
+            size="sm"
+            variant="ghost"
+            className="-ml-1 px-1.5"
+            disabled={disabled}
+            aria-label={t("build.moreActions")}
+            title={title ?? t("build.moreActions")}
+          >
+            <ChevronDown className="size-4" aria-hidden />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="start">
+          <DropdownMenuItem onSelect={() => setConfirming(true)}>{t("build.cleanRebuild")}</DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <Dialog open={confirming} onOpenChange={setConfirming}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t("build.cleanTitle")}</DialogTitle>
+            <DialogDescription>{t("build.cleanBody")}</DialogDescription>
+          </DialogHeader>
+          <p className="text-sm text-muted-foreground">{t("build.cleanKeeps")}</p>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setConfirming(false)}>
+              {t("common.cancel")}
+            </Button>
+            <Button
+              onClick={() => {
+                setConfirming(false);
+                void requestBuild("manual", { clean: true });
+              }}
+            >
+              {t("build.cleanConfirm")}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </>
   );
 }
@@ -106,7 +161,16 @@ export function EngineItem() {
   return <span>{shown ? ENGINE_LABELS[shown] : t("status.engine")}</span>;
 }
 
-/** Notices under the toolbar: blocked by unsaved files, refused request, rejected engine. */
+/** Build failures with a message of their own (snapshot limits, files changing mid-copy; M4-02). */
+const FAILURES: Record<string, MessageKey> = {
+  LIMIT_EXCEEDED: "build.failed.LIMIT_EXCEEDED",
+  CONFLICT: "build.failed.CONFLICT",
+  NOT_FOUND: "build.failed.NOT_FOUND",
+  PATH_DENIED: "build.failed.PATH_DENIED",
+  IO_ERROR: "build.failed.IO_ERROR",
+};
+
+/** Notices under the toolbar: blocked by unsaved files, refused request, rejected engine, failed snapshot. */
 export function useBuildNotices(): {
   key: string;
   text: string;
@@ -116,8 +180,20 @@ export function useBuildNotices(): {
   const t = useT();
   const errorText = useErrorText();
   const openSettings = useOpenSettings();
-  const { blocked, error, rejectedProgram, dismiss } = useBuild();
+  const { blocked, error, rejectedProgram, dismiss, status, dismissedFailure } = useBuild();
   const notes: ReturnType<typeof useBuildNotices> = [];
+  const last = status?.state === "idle" ? status.last : null;
+  if (last?.status === "failed" && last.buildId !== dismissedFailure)
+    notes.push({
+      key: "build-failed",
+      tone: "error",
+      // Any other code gets the generic notice, naming the code.
+      text:
+        last.errorCode && last.errorCode in FAILURES
+          ? t(FAILURES[last.errorCode] as MessageKey)
+          : t("build.failed.generic").replace("{code}", last.errorCode ?? "—"),
+      action: { label: t("editor.dismiss"), run: () => useBuild.setState({ dismissedFailure: last.buildId }) },
+    });
   if (blocked)
     notes.push({
       key: "build-blocked",

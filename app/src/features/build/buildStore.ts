@@ -26,6 +26,8 @@ interface BuildStore {
   error: AppError | null;
   /** `% !TEX program` named an engine outside the allowlist; the Project's engine was used. */
   rejectedProgram: string | null;
+  /** The failed Build whose notice the user dismissed. */
+  dismissedFailure: string | null;
   dismiss(): void;
 }
 
@@ -34,6 +36,7 @@ export const useBuild = create<BuildStore>((set) => ({
   blocked: null,
   error: null,
   rejectedProgram: null,
+  dismissedFailure: null,
   dismiss: () => set({ blocked: null, error: null, rejectedProgram: null }),
 }));
 
@@ -106,9 +109,13 @@ export function canBuild(): boolean {
 /**
  * Requests a Build after saving every dirty buffer (FR-01 + FR-06). If any file
  * fails to save or conflicts, nothing is requested and the files are named:
- * unsaved buffers are never compiled.
+ * unsaved buffers are never compiled. `clean` ("Clean and rebuild", manual only)
+ * empties the output directory before that Build (M4-02).
  */
-export async function requestBuild(trigger: BuildTrigger): Promise<BuildRequestOutcome | null> {
+export async function requestBuild(
+  trigger: BuildTrigger,
+  { clean = false }: { clean?: boolean } = {},
+): Promise<BuildRequestOutcome | null> {
   const ws = useWorkspace.getState().current;
   if (!ws) return null;
   const projectId = ws.project.id;
@@ -128,6 +135,7 @@ export async function requestBuild(trigger: BuildTrigger): Promise<BuildRequestO
       trigger,
       requestId: `req-${++requestCounter}`,
       ...(active ? { activePath: active } : {}),
+      ...(clean && trigger === "manual" ? { clean: true } : {}),
     });
     if (!stillOpen()) return null;
     if (out.mainDocumentChanged && out.mainDocument) useWorkspace.getState().adoptMainDocument(out.mainDocument);

@@ -288,6 +288,20 @@ export const en = {
   "build.invalidRoot": "The % !TEX root comment names {root}, which isn't a .tex file in this Project.",
   "build.rejectedProgram": "“% !TEX program = {program}” isn't a supported engine; the Project's engine was used.",
   "build.blocked": "The build didn't start: these files couldn't be saved: {files}.",
+  "build.moreActions": "More build actions",
+  "build.cleanRebuild": "Clean and rebuild…",
+  "build.cleanTitle": "Clean and rebuild?",
+  "build.cleanBody":
+    "This deletes the auxiliary files kept between builds of the Main Document (.aux, .bbl, .toc, .log and similar, in the app's build folder), then builds it from scratch. The first build takes longer.",
+  "build.cleanKeeps": "Your Project files and the PDF you already have aren't changed.",
+  "build.cleanConfirm": "Clean and rebuild",
+  "build.failed.LIMIT_EXCEEDED": "The build didn't start: the Project has more than 10,000 files or 512 MiB to copy.",
+  "build.failed.CONFLICT": "The build didn't start because files kept changing while it was being prepared. Try again.",
+  "build.failed.NOT_FOUND": "The build didn't start: the Main Document is no longer in the Project.",
+  "build.failed.PATH_DENIED":
+    "The build didn't start: two files in the Project differ only in letter case or accents, and the build folder can't keep them apart.",
+  "build.failed.IO_ERROR": "The build didn't start: the Project's files couldn't be copied for building. Try again.",
+  "build.failed.generic": "The build failed ({code}).",
   "settings.build": "Build (this Project)",
   "settings.buildHint": "Open a Project to change its build settings.",
   "settings.engine": "Engine",
@@ -589,6 +603,23 @@ export const es: Record<MessageKey, string> = {
   "build.invalidRoot": "El comentario % !TEX root indica {root}, que no es un archivo .tex de este proyecto.",
   "build.rejectedProgram": "«% !TEX program = {program}» no es un motor admitido; se usó el motor del proyecto.",
   "build.blocked": "La compilación no empezó: no se pudieron guardar estos archivos: {files}.",
+  "build.moreActions": "Más acciones de compilación",
+  "build.cleanRebuild": "Limpiar y recompilar…",
+  "build.cleanTitle": "¿Limpiar y recompilar?",
+  "build.cleanBody":
+    "Se borran los archivos auxiliares que se conservan entre compilaciones del documento principal (.aux, .bbl, .toc, .log y similares, en la carpeta de compilación de la aplicación) y se compila desde cero. La primera compilación tarda más.",
+  "build.cleanKeeps": "Los archivos de tu proyecto y el PDF que ya tienes no cambian.",
+  "build.cleanConfirm": "Limpiar y recompilar",
+  "build.failed.LIMIT_EXCEEDED":
+    "La compilación no empezó: el proyecto tiene más de 10.000 archivos o 512 MiB que copiar.",
+  "build.failed.CONFLICT":
+    "La compilación no empezó porque había archivos que seguían cambiando mientras se preparaba. Inténtalo de nuevo.",
+  "build.failed.NOT_FOUND": "La compilación no empezó: el documento principal ya no está en el proyecto.",
+  "build.failed.PATH_DENIED":
+    "La compilación no empezó: dos archivos del proyecto solo se diferencian en mayúsculas o acentos y la carpeta de compilación no puede distinguirlos.",
+  "build.failed.IO_ERROR":
+    "La compilación no empezó: no se pudieron copiar los archivos del proyecto para compilar. Inténtalo de nuevo.",
+  "build.failed.generic": "La compilación falló ({code}).",
   "settings.build": "Compilación (este proyecto)",
   "settings.buildHint": "Abre un proyecto para cambiar su configuración de compilación.",
   "settings.engine": "Motor",

@@ -79,7 +79,8 @@ pub(crate) struct AppState {
     pub(crate) project_settings: Box<dyn ProjectSettingsRepository>,
     pub(crate) sources: Box<dyn SourceReader>,
     pub(crate) builds: Arc<dyn BuildRepository>,
-    /// Unavailable until the latexmk runner lands (M4-03).
+    /// Unavailable until the latexmk runner lands (M4-03), which wires
+    /// `infrastructure::build::SnapshotExecutor` (snapshot store + runner) here.
     pub(crate) build_executor: Arc<dyn BuildExecutor>,
     /// The open Workspace's Build scheduler (M4-01).
     pub(crate) build: Mutex<Option<build_cmds::BuildSlot>>,

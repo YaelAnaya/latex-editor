@@ -11,5 +11,6 @@ pub mod lsp;
 pub mod process;
 pub mod project_fs;
 pub mod settings_file;
+pub mod snapshot;
 pub mod version;
 pub mod watcher;

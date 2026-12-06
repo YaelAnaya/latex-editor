@@ -34,6 +34,14 @@ _Avoid_: permissions, safe mode
 An attempt to compile the Main Document from a frozen copy of the Project Folder.
 _Avoid_: compile job, run
 
+**Snapshot**:
+The frozen copy of the Project Folder that a Build compiles, one per Main Document, kept in the app cache and synchronized incrementally by content hash. Its output directory (`_latex-editor-out`, next to the Main Document) keeps auxiliary files between Builds; "Clean and rebuild" empties it.
+_Avoid_: sandbox, build folder, temp copy
+
+**Manifest**:
+The backend's record of what one Build compiled: every snapshot path with its SHA-256, the Main Document, engine, shell-escape mode and tool versions. Stale and path mapping are decided from it.
+_Avoid_: file list, index
+
 **Artifact**:
 The PDF + SyncTeX pair produced by a successful Build; immutable.
 _Avoid_: output, result, PDF (when referring to the pair)
