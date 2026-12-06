@@ -1,5 +1,6 @@
 // CodeMirror 6 setup (ADR-02) carrying the M0-01 findings: CSP nonce, literal
 // search, translucent active line, CRLF-preserving line separator.
+import { acceptCompletion, autocompletion } from "@codemirror/autocomplete";
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
 import {
   bracketMatching,
@@ -10,7 +11,7 @@ import {
 } from "@codemirror/language";
 import { stex } from "@codemirror/legacy-modes/mode/stex";
 import { highlightSelectionMatches, search, searchKeymap } from "@codemirror/search";
-import { Compartment, EditorState, type Extension } from "@codemirror/state";
+import { Compartment, EditorState, type Extension, Prec } from "@codemirror/state";
 import {
   drawSelection,
   EditorView,
@@ -61,6 +62,20 @@ function viewTheme(dark: boolean): Extension {
       "&.cm-focused .cm-cursor": { borderLeftColor: "var(--primary)" },
       ".cm-panels": { backgroundColor: "var(--surface)", color: "var(--foreground)" },
       ".cm-panels input, .cm-panels button": { fontFamily: "var(--font-ui)" },
+      // Popups (completion, documentation): app surfaces in both themes.
+      ".cm-tooltip": {
+        backgroundColor: "var(--popover)",
+        color: "var(--popover-foreground)",
+        border: "1px solid var(--border)",
+        borderRadius: "var(--radius)",
+      },
+      ".cm-tooltip-autocomplete > ul": { fontFamily: "var(--font-code)", maxHeight: "16em" },
+      ".cm-tooltip-autocomplete > ul > li[aria-selected]": {
+        backgroundColor: "var(--primary)",
+        color: "var(--primary-foreground)",
+      },
+      ".cm-completionDetail": { color: "var(--muted-foreground)", marginLeft: "0.75em", fontStyle: "normal" },
+      ".cm-tooltip.cm-completionInfo": { padding: "4px 8px", maxWidth: "32em", fontFamily: "var(--font-ui)" },
     },
     { dark },
   );
@@ -111,6 +126,11 @@ export function extensions(opts: {
     highlightSelectionMatches(),
     // LaTeX is full of backslashes: regex search would treat them as escapes (M0-01).
     search({ top: true, literal: true }),
+    // In every state, so the completion field outlives tab switches and the language
+    // server coming and going (its blur timer reads it); sources come from the LSP layer.
+    autocompletion(),
+    // Tab accepts a suggestion like Enter; without one it indents or moves to the next snippet field.
+    Prec.highest(keymap.of([{ key: "Tab", run: acceptCompletion }])),
     keymap.of([...defaultKeymap, ...searchKeymap, ...historyKeymap, indentWithTab]),
     opts.kind === "bib" ? bibtex : opts.kind === "tex" ? latex : [],
     syntaxHighlighting(highlight),
