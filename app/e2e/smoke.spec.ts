@@ -135,3 +135,28 @@ test("workspace at the 900×600 minimum switches between editor and PDF", async 
   expect(overflow).toBe(false);
   expect(await cspViolations(page)).toEqual([]);
 });
+
+test("completion: the popup opens on typing and Ctrl+Space and accepts with Enter under the strict CSP", async ({
+  page,
+}) => {
+  await openDemo(page);
+  await page.getByRole("treeitem", { name: /^main\.tex/ }).click();
+  const editor = page.getByRole("textbox", { name: "Editor: main.tex" });
+  await editor.click();
+  await page.keyboard.press("ControlOrMeta+End");
+  await page.keyboard.type("\n\\sec");
+  const list = page.getByRole("listbox");
+  await expect(list).toBeVisible();
+  await expect(list.getByRole("option", { name: /^section/ })).toBeVisible();
+  // CodeMirror ignores an accept within its interaction delay (75 ms) after the list opens.
+  await page.waitForTimeout(150);
+  await page.keyboard.press("Enter");
+  await expect(editor).toContainText("\\section");
+  await expect(list).toHaveCount(0);
+  await page.keyboard.type(" ");
+  await page.keyboard.press("Control+Space");
+  await expect(page.getByRole("listbox")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("listbox")).toHaveCount(0);
+  expect(await cspViolations(page)).toEqual([]);
+});

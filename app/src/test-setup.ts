@@ -31,3 +31,6 @@ if (!globalThis.ResizeObserver) {
 Element.prototype.scrollIntoView ??= () => {};
 Element.prototype.hasPointerCapture ??= () => false;
 Element.prototype.releasePointerCapture ??= () => {};
+// CodeMirror measures text ranges (selection layers, snippet fields); jsdom has no layout.
+Range.prototype.getClientRects ??= () => [] as unknown as DOMRectList;
+Range.prototype.getBoundingClientRect ??= () => new DOMRect();

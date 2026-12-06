@@ -7,6 +7,8 @@ import { bufferPaths, getBuffer, onBufferEvent, setLspExtension } from "@/featur
 import { useLsp } from "@/features/workspace/useLspStatus";
 import { ipc } from "@/shared/ipc";
 import { useWorkspace } from "@/shared/workspace/workspaceStore";
+import { completion, GUARDED, guardResponse } from "./completion";
+import { sanitize } from "./sanitize";
 import { languageOf } from "./uri";
 import { EditorWorkspace } from "./workspace";
 
@@ -42,12 +44,31 @@ export async function connectLsp(projectId: string, force = false): Promise<void
   disconnectLsp();
   const mine = ++epoch;
   const handlers = new Set<(m: string) => void>();
-  const { rootUri } = await ipc.lspConnect(projectId, (m) => {
+  // Requests whose responses are checked before the client sees them (completion).
+  const guarded = new Map<number | string, string>();
+  const { rootUri } = await ipc.lspConnect(projectId, (raw) => {
+    let m = raw;
+    if (guarded.size > 0) {
+      try {
+        const msg = JSON.parse(raw) as { id?: number | string; method?: string };
+        const method = msg.id !== undefined && !msg.method ? guarded.get(msg.id) : undefined;
+        if (method && msg.id !== undefined) {
+          guarded.delete(msg.id);
+          m = guardResponse(raw, method);
+        }
+      } catch {
+        // Not JSON: the client reports it.
+      }
+    }
     for (const h of handlers) h(m);
   });
   if (mine !== epoch) return;
   const transport: Transport = {
-    send: (m) => void ipc.lspSend(projectId, m).catch(() => {}),
+    send: (m) => {
+      const req = JSON.parse(m) as { id?: number | string; method?: string };
+      if (req.id !== undefined && req.method && GUARDED.has(req.method)) guarded.set(req.id, req.method);
+      void ipc.lspSend(projectId, m).catch(() => {});
+    },
     subscribe: (h) => handlers.add(h),
     unsubscribe: (h) => handlers.delete(h),
   };
@@ -55,6 +76,8 @@ export async function connectLsp(projectId: string, force = false): Promise<void
   const client = new LSPClient({
     rootUri,
     timeout: 10_000,
+    sanitizeHTML: sanitize,
+    extensions: [completion],
     workspace: (c) => {
       workspace = new EditorWorkspace(c, {
         rootUri,

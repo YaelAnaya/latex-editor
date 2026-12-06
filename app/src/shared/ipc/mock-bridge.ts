@@ -321,7 +321,7 @@ export function defaultHandlers(): Handlers {
       needOpen(projectId);
       return { state: "starting" };
     },
-    // A minimal server: initialize is answered (incremental sync); other requests get null.
+    // A minimal server: initialize (incremental sync, completion) and a few LaTeX completions; other requests get null.
     lsp_connect: ({ projectId, onMessage }) => {
       needOpen(projectId);
       lspSink = onMessage;
@@ -331,7 +331,26 @@ export function defaultHandlers(): Handlers {
       needOpen(projectId);
       const m = JSON.parse(message) as { id?: number; method?: string };
       if (m.id === undefined || !m.method) return null;
-      const result = m.method === "initialize" ? { capabilities: { textDocumentSync: 2 } } : null;
+      const result =
+        m.method === "initialize"
+          ? { capabilities: { textDocumentSync: 2, completionProvider: { triggerCharacters: ["\\", "{"] } } }
+          : m.method === "textDocument/completion"
+            ? {
+                isIncomplete: false,
+                items: [
+                  { label: "section", kind: 3, detail: "command", insertText: "section" },
+                  { label: "subsection", kind: 3, detail: "command", insertText: "subsection" },
+                  { label: "knuth1984", kind: 18, detail: "@book", insertText: "knuth1984" },
+                  {
+                    label: "itemize",
+                    filterText: "begin itemize",
+                    kind: 15,
+                    insertTextFormat: 2,
+                    insertText: "begin{itemize}\n\t\\item $0\n\\end{itemize}",
+                  },
+                ],
+              }
+            : null;
       queueMicrotask(() => postToChannel(lspSink, JSON.stringify({ jsonrpc: "2.0", id: m.id, result })));
       return null;
     },
