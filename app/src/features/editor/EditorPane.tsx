@@ -2,6 +2,7 @@ import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { FileText, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { EditorNavigation } from "@/features/lsp/EditorNavigation";
 import { useBuffers } from "@/shared/buffers/buffersStore";
 import { useErrorText, useT } from "@/shared/i18n/i18n";
 import { cn } from "@/shared/lib/utils";
@@ -160,7 +161,9 @@ export function EditorPane() {
           </Button>
         </p>
       )}
-      <div ref={host} className="min-h-0 flex-1 overflow-hidden [&_.cm-editor]:h-full" />
+      <EditorNavigation>
+        <div ref={host} className="min-h-0 flex-1 overflow-hidden [&_.cm-editor]:h-full" />
+      </EditorNavigation>
       {tabs.length === 0 && (
         <p className="absolute p-4 text-muted-foreground" aria-live="polite">
           {t("editor.empty")}

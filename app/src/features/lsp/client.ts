@@ -7,6 +7,7 @@ import { bufferPaths, getBuffer, onBufferEvent, setLspExtension } from "@/featur
 import { useLsp } from "@/features/workspace/useLspStatus";
 import { ipc } from "@/shared/ipc";
 import { useWorkspace } from "@/shared/workspace/workspaceStore";
+import { codeNavigation } from "./codeNavigation";
 import { completion, GUARDED, guardResponse } from "./completion";
 import { sanitize } from "./sanitize";
 import { languageOf } from "./uri";
@@ -77,7 +78,7 @@ export async function connectLsp(projectId: string, force = false): Promise<void
     rootUri,
     timeout: 10_000,
     sanitizeHTML: sanitize,
-    extensions: [completion],
+    extensions: [completion, codeNavigation()],
     workspace: (c) => {
       workspace = new EditorWorkspace(c, {
         rootUri,
