@@ -1,35 +1,47 @@
 import { MergeView } from "@codemirror/merge";
+import type { Text } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { useEffect, useRef, useState } from "react";
 import { useT } from "@/shared/i18n/i18n";
 import { Button } from "@/shared/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/shared/ui/dialog";
 import { extensions, kindOf } from "./cm/setup";
-import { type Conflict, useEditor } from "./editorStore";
+import { useEditor } from "./editorStore";
 import { getBuffer, isDark } from "./registry";
 
 const baseName = (p: string) => p.slice(p.lastIndexOf("/") + 1);
 
 /** Read-only side by side: my copy (left) against the disk version (right). */
-function Compare({ conflict, mineLabel, diskLabel }: { conflict: Conflict; mineLabel: string; diskLabel: string }) {
+export function Compare({
+  path,
+  mine,
+  disk,
+  mineLabel,
+  diskLabel,
+}: {
+  path: string;
+  mine: Text | string;
+  disk: string;
+  mineLabel: string;
+  diskLabel: string;
+}) {
   const host = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    const b = getBuffer(conflict.path);
-    if (!host.current || !b) return;
+    if (!host.current) return;
     const side = (label: string) => [
-      extensions({ kind: kindOf(conflict.path), eol: "LF", dark: isDark(), readOnly: true, onUpdate: [] }),
+      extensions({ kind: kindOf(path), eol: "LF", dark: isDark(), readOnly: true, onUpdate: [] }),
       EditorView.contentAttributes.of({ "aria-label": label }),
     ];
     const merge = new MergeView({
-      a: { doc: b.state.doc, extensions: side(mineLabel) },
-      b: { doc: conflict.disk?.text ?? "", extensions: side(diskLabel) },
+      a: { doc: mine, extensions: side(mineLabel) },
+      b: { doc: disk, extensions: side(diskLabel) },
       parent: host.current,
       collapseUnchanged: { margin: 3, minSize: 6 },
       highlightChanges: true,
       gutter: true,
     });
     return () => merge.destroy();
-  }, [conflict, mineLabel, diskLabel]);
+  }, [path, mine, disk, mineLabel, diskLabel]);
   return (
     <div className="grid gap-1">
       <div className="grid grid-cols-2 text-xs text-muted-foreground">
@@ -62,7 +74,13 @@ export function ConflictDialog() {
           </DialogDescription>
         </DialogHeader>
         {comparing && !deleted && (
-          <Compare conflict={conflict} mineLabel={t("editor.conflictMine")} diskLabel={t("editor.conflictDisk")} />
+          <Compare
+            path={conflict.path}
+            mine={getBuffer(conflict.path)?.state.doc ?? ""}
+            disk={conflict.disk?.text ?? ""}
+            mineLabel={t("editor.conflictMine")}
+            diskLabel={t("editor.conflictDisk")}
+          />
         )}
         <DialogFooter>
           <Button variant="ghost" onClick={() => dismissConflict(conflict.path)}>

@@ -7,10 +7,10 @@ import { useErrorText, useT } from "@/shared/i18n/i18n";
 import { cn } from "@/shared/lib/utils";
 import { Button } from "@/shared/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/shared/ui/dialog";
-import { useWorkspace } from "@/shared/workspace/workspaceStore";
 import { ConflictDialog } from "./ConflictDialog";
 import { nonceExtension, reconfigureTheme } from "./cm/setup";
 import { useEditor } from "./editorStore";
+import { RecoveryDialog } from "./RecoveryDialog";
 import { getBuffer, isDark, labelExtension, publishStatus, setContentLabel, setShownView } from "./registry";
 import { useEditorStatus } from "./statusStore";
 
@@ -20,8 +20,7 @@ const baseName = (p: string) => p.slice(p.lastIndexOf("/") + 1);
 export function EditorPane() {
   const t = useT();
   const errorText = useErrorText();
-  const projectId = useWorkspace((s) => s.current?.project.id);
-  const { tabs, active, revision, error, notice, activate, close, reset, convertToUtf8, clearError, clearNotice } =
+  const { tabs, active, revision, error, notice, activate, close, convertToUtf8, clearError, clearNotice } =
     useEditor();
   const dirty = useBuffers((s) => s.dirty);
   const host = useRef<HTMLDivElement>(null);
@@ -29,12 +28,6 @@ export function EditorPane() {
   const shown = useRef<string | null>(null);
   const [confirmClose, setConfirmClose] = useState<string | null>(null);
   const [confirmConvert, setConfirmConvert] = useState<string | null>(null);
-
-  // A different Project: drop every buffer.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: projectId is the trigger, not a value read inside.
-  useEffect(() => {
-    reset();
-  }, [projectId, reset]);
 
   // Cmd/Ctrl+S saves the active file, Cmd/Ctrl+Shift+S saves all (wherever the focus is in the Workspace).
   useEffect(() => {
@@ -230,6 +223,7 @@ export function EditorPane() {
         </DialogContent>
       </Dialog>
       <ConflictDialog />
+      <RecoveryDialog />
     </section>
   );
 }

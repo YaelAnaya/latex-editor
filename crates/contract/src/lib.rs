@@ -6,6 +6,7 @@ pub mod documents;
 pub mod error;
 pub mod event;
 pub mod files;
+pub mod session;
 pub mod settings;
 pub mod system;
 pub mod toolchain;
@@ -39,6 +40,12 @@ pub const COMMANDS: &[&str] = &[
     "fs_convert_utf8",
     "fs_save",
     "fs_save_all",
+    "session_get",
+    "session_put",
+    "draft_put",
+    "draft_list",
+    "draft_discard",
+    "app_close_resolve",
 ];
 
 #[cfg(test)]

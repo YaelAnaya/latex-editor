@@ -4,11 +4,14 @@ import type { Args, Command, Result } from "./commands";
 import { IpcError, toAppError } from "./errors";
 import type { CreateProjectInput } from "./generated/CreateProjectInput";
 import type { CspViolation } from "./generated/CspViolation";
+import type { DraftDiscard } from "./generated/DraftDiscard";
+import type { DraftPut } from "./generated/DraftPut";
 import type { EventEnvelope } from "./generated/EventEnvelope";
 import type { FsChanged } from "./generated/FsChanged";
 import type { NewEntryKind } from "./generated/NewEntryKind";
 import type { ProjectSetTrust } from "./generated/ProjectSetTrust";
 import type { SaveInput } from "./generated/SaveInput";
+import type { SessionState } from "./generated/SessionState";
 import type { SettingsPatch } from "./generated/SettingsPatch";
 import { createMockBridge } from "./mock-bridge";
 import { tauriBridge } from "./tauri-bridge";
@@ -60,15 +63,25 @@ export const ipc = {
     call("fs_convert_utf8", { input: { projectId, path, expectedDiskHash } }),
   fsSave: (input: SaveInput) => call("fs_save", { input }),
   fsSaveAll: (inputs: SaveInput[]) => call("fs_save_all", { inputs }),
+  sessionGet: (projectId: string) => call("session_get", { projectId }),
+  sessionPut: (input: SessionState) => call("session_put", { input }),
+  draftPut: (input: DraftPut) => call("draft_put", { input }),
+  draftList: (projectId: string) => call("draft_list", { projectId }),
+  draftDiscard: (input: DraftDiscard) => call("draft_discard", { input }),
+  appCloseResolve: (proceed: boolean) => call("app_close_resolve", { proceed }),
 };
 
 /** Event name of the Project watcher stream (contract `FS_CHANGED_EVENT`). */
 export const FS_CHANGED_EVENT = "workspace://fs-changed";
+/** The window asks to close or the app to quit (contract `CLOSE_REQUESTED_EVENT`); answer with `appCloseResolve`. */
+export const CLOSE_REQUESTED_EVENT = "app://close-requested";
 
 /** Backend event streams. Each resolves to an unsubscribe function. */
 export const events = {
   onFsChanged: (handler: (env: EventEnvelope<FsChanged>) => void) =>
     bridge.listen<FsChanged>(FS_CHANGED_EVENT, handler),
+  /** Not an envelope: the event carries no payload. */
+  onCloseRequested: (handler: () => void) => bridge.listen<null>(CLOSE_REQUESTED_EVENT, () => handler()),
 };
 
 /** Forwards CSP violations to the backend log. */
@@ -99,9 +112,13 @@ export type { FsChange } from "./generated/FsChange";
 export type { FsChanged } from "./generated/FsChanged";
 export type { LanguagePreference } from "./generated/LanguagePreference";
 export type { ProjectSummary } from "./generated/ProjectSummary";
+export type { RecoveryDraft } from "./generated/RecoveryDraft";
 export type { SaveInput } from "./generated/SaveInput";
 export type { SaveOutcome } from "./generated/SaveOutcome";
 export type { SaveResult } from "./generated/SaveResult";
+export type { SessionLayout } from "./generated/SessionLayout";
+export type { SessionState } from "./generated/SessionState";
+export type { SessionTab } from "./generated/SessionTab";
 export type { Settings } from "./generated/Settings";
 export type { SettingsPatch } from "./generated/SettingsPatch";
 export type { ThemePreference } from "./generated/ThemePreference";

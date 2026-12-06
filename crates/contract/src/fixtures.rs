@@ -12,6 +12,10 @@ use crate::files::{
     DeletePreview, FileEntry, FileKind, FsChange, FsChangeKind, FsChanged, FsCreateInput,
     FsDeleteInput, FsPathInput, FsRenameInput, NewEntryKind,
 };
+use crate::session::{
+    Activity, DraftAck, DraftDiscard, DraftPut, Position, RecoveryDraft, SessionLayout,
+    SessionState, SessionTab,
+};
 use crate::settings::{LanguagePreference, Settings, SettingsPatch, ThemePreference};
 use crate::system::{AppInfo, CspViolation};
 use crate::toolchain::{
@@ -84,7 +88,7 @@ fn round_trips_and_writes_fixtures() {
 
     let fixtures = serde_json::json!({
         "commands": COMMANDS,
-        "events": { "fsChanged": crate::files::FS_CHANGED_EVENT },
+        "events": { "fsChanged": crate::files::FS_CHANGED_EVENT, "closeRequested": crate::session::CLOSE_REQUESTED_EVENT },
         "appError": error,
         "appInfo": info,
         "settings": settings,
@@ -101,7 +105,7 @@ fn round_trips_and_writes_fixtures() {
         },
         "capabilities": Capabilities { build: true, git: true, shell_escape: Some(ShellEscapeMode::Restricted), texlab_path: true },
         "workspaceState": WorkspaceState {
-            project: ProjectSummary { id: "4b0c4c1e-8f4e-4d38-9d43-1f7a1a2b3c4d".into(), display_name: "Tésis".into(), root_path: "/Users/me/Tésis".into(), last_opened_at: "2026-12-05T10:00:00Z".into(), trusted: false, missing: false },
+            project: ProjectSummary { id: "4b0c4c1e-8f4e-4d38-9d43-1f7a1a2b3c4d".into(), display_name: "Tésis".into(), root_path: "/Users/me/Tésis".into(), last_opened_at: "2026-12-05T10:00:00Z".into(), trusted: false, missing: false, recovery_drafts: 2 },
             main_document: None,
             candidates: vec!["slides.tex".into(), "thesis.tex".into()],
             trust_prompt: true,
@@ -135,6 +139,22 @@ fn round_trips_and_writes_fixtures() {
                 ],
             },
         },
+        "sessionState": SessionState {
+            project_id: "4b0c4c1e-8f4e-4d38-9d43-1f7a1a2b3c4d".into(),
+            active_path: Some("capítulos/intro.tex".into()),
+            layout: SessionLayout { sidebar_visible: true, pdf_visible: false, bottom_visible: true, activity: Activity::Outline },
+            tabs: vec![
+                SessionTab { path: "main.tex".into(), cursor: Position { line: 3, character: 7 }, anchor: None, scroll_top: 0.0 },
+                SessionTab { path: "capítulos/intro.tex".into(), cursor: Position { line: 10, character: 0 }, anchor: Some(Position { line: 8, character: 2 }), scroll_top: 412.5 },
+            ],
+        },
+        "draftPut": DraftPut { project_id: "4b0c4c1e-8f4e-4d38-9d43-1f7a1a2b3c4d".into(), path: "main.tex".into(), text: "\\section{Intro}\n".into(), base_hash: Some("ab".repeat(32)), buffer: DocumentVersion { generation: "g1".into(), version: 4 }, eol: Eol::Lf, bom: false },
+        "draftAck": DraftAck { path: "main.tex".into(), buffer: DocumentVersion { generation: "g1".into(), version: 4 }, stored: true },
+        "draftDiscard": DraftDiscard { project_id: "4b0c4c1e-8f4e-4d38-9d43-1f7a1a2b3c4d".into(), path: "main.tex".into(), saved: Some(DocumentVersion { generation: "g1".into(), version: 4 }) },
+        "recoveryDrafts": [
+            RecoveryDraft { path: "main.tex".into(), text: "edited\n".into(), base_hash: Some("ab".repeat(32)), eol: Eol::Crlf, bom: true, updated_at: "2026-12-05T10:00:00Z".into() },
+            RecoveryDraft { path: "nuevo.tex".into(), text: "".into(), base_hash: None, eol: Eol::Lf, bom: false, updated_at: "2026-12-05T10:00:01Z".into() },
+        ],
         "createProjectInput": CreateProjectInput { title: "Mi tesis".into(), language: TemplateLanguage::Es, bibliography: true, git: false },
         "projectSetTrust": ProjectSetTrust { project_id: "4b0c4c1e-8f4e-4d38-9d43-1f7a1a2b3c4d".into(), change: TrustChange::EnableRestrictedShellEscape, confirmed: true },
     });
@@ -226,6 +246,37 @@ fn command_inputs_have_no_process_fields() {
             },
             eol: Eol::Lf,
             bom: false,
+        })
+        .unwrap(),
+        serde_json::to_value(DraftPut {
+            project_id: "p".into(),
+            path: "a.tex".into(),
+            text: String::new(),
+            base_hash: None,
+            buffer: DocumentVersion {
+                generation: "g".into(),
+                version: 1,
+            },
+            eol: Eol::Lf,
+            bom: false,
+        })
+        .unwrap(),
+        serde_json::to_value(DraftDiscard {
+            project_id: "p".into(),
+            path: "a.tex".into(),
+            saved: None,
+        })
+        .unwrap(),
+        serde_json::to_value(SessionState {
+            project_id: "p".into(),
+            active_path: None,
+            layout: SessionLayout {
+                sidebar_visible: true,
+                pdf_visible: true,
+                bottom_visible: true,
+                activity: Activity::Explorer,
+            },
+            tabs: vec![],
         })
         .unwrap(),
     ];

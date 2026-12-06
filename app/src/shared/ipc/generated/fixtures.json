@@ -45,7 +45,13 @@
     "fs_read_text",
     "fs_convert_utf8",
     "fs_save",
-    "fs_save_all"
+    "fs_save_all",
+    "session_get",
+    "session_put",
+    "draft_put",
+    "draft_list",
+    "draft_discard",
+    "app_close_resolve"
   ],
   "createProjectInput": {
     "bibliography": true,
@@ -79,7 +85,36 @@
       "text": "Canción\n"
     }
   ],
+  "draftAck": {
+    "buffer": {
+      "generation": "g1",
+      "version": 4
+    },
+    "path": "main.tex",
+    "stored": true
+  },
+  "draftDiscard": {
+    "path": "main.tex",
+    "projectId": "4b0c4c1e-8f4e-4d38-9d43-1f7a1a2b3c4d",
+    "saved": {
+      "generation": "g1",
+      "version": 4
+    }
+  },
+  "draftPut": {
+    "baseHash": "abababababababababababababababababababababababababababababababab",
+    "bom": false,
+    "buffer": {
+      "generation": "g1",
+      "version": 4
+    },
+    "eol": "LF",
+    "path": "main.tex",
+    "projectId": "4b0c4c1e-8f4e-4d38-9d43-1f7a1a2b3c4d",
+    "text": "\\section{Intro}\n"
+  },
   "events": {
+    "closeRequested": "app://close-requested",
     "fsChanged": "workspace://fs-changed"
   },
   "fileEntries": [
@@ -140,6 +175,24 @@
     "confirmed": true,
     "projectId": "4b0c4c1e-8f4e-4d38-9d43-1f7a1a2b3c4d"
   },
+  "recoveryDrafts": [
+    {
+      "baseHash": "abababababababababababababababababababababababababababababababab",
+      "bom": true,
+      "eol": "CRLF",
+      "path": "main.tex",
+      "text": "edited\n",
+      "updatedAt": "2026-12-05T10:00:00Z"
+    },
+    {
+      "baseHash": null,
+      "bom": false,
+      "eol": "LF",
+      "path": "nuevo.tex",
+      "text": "",
+      "updatedAt": "2026-12-05T10:00:01Z"
+    }
+  ],
   "saveOutcomes": [
     {
       "path": "main.tex",
@@ -163,6 +216,38 @@
       "path": "intro.tex"
     }
   ],
+  "sessionState": {
+    "activePath": "capítulos/intro.tex",
+    "layout": {
+      "activity": "outline",
+      "bottomVisible": true,
+      "pdfVisible": false,
+      "sidebarVisible": true
+    },
+    "projectId": "4b0c4c1e-8f4e-4d38-9d43-1f7a1a2b3c4d",
+    "tabs": [
+      {
+        "cursor": {
+          "character": 7,
+          "line": 3
+        },
+        "path": "main.tex",
+        "scrollTop": 0.0
+      },
+      {
+        "anchor": {
+          "character": 2,
+          "line": 8
+        },
+        "cursor": {
+          "character": 0,
+          "line": 10
+        },
+        "path": "capítulos/intro.tex",
+        "scrollTop": 412.5
+      }
+    ]
+  },
   "settings": {
     "editorFontSize": 16,
     "language": "es",
@@ -208,6 +293,7 @@
       "id": "4b0c4c1e-8f4e-4d38-9d43-1f7a1a2b3c4d",
       "lastOpenedAt": "2026-12-05T10:00:00Z",
       "missing": false,
+      "recoveryDrafts": 2,
       "rootPath": "/Users/me/Tésis",
       "trusted": false
     },

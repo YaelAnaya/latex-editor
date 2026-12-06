@@ -52,7 +52,7 @@ pub fn workspace_error(e: WorkspaceError) -> AppError {
     }
 }
 
-fn summary(p: &Project, missing: bool) -> cw::ProjectSummary {
+fn summary(p: &Project, missing: bool, recovery_drafts: u32) -> cw::ProjectSummary {
     cw::ProjectSummary {
         id: p.id.as_str().into(),
         display_name: p.display_name.clone(),
@@ -60,14 +60,24 @@ fn summary(p: &Project, missing: bool) -> cw::ProjectSummary {
         last_opened_at: p.last_opened_at.clone(),
         trusted: p.trusted,
         missing,
+        recovery_drafts,
     }
+}
+
+fn drafts_of(state: &AppState, id: &ProjectId) -> u32 {
+    state
+        .drafts
+        .counts()
+        .ok()
+        .and_then(|c| c.get(id.as_str()).copied())
+        .unwrap_or(0)
 }
 
 fn to_dto(state: &AppState, s: WorkspaceState) -> Result<cw::WorkspaceState, AppError> {
     let caps = application::trust::capabilities(state.trust.as_ref(), &s.project.id)
         .map_err(errors::trust_error)?;
     Ok(cw::WorkspaceState {
-        project: summary(&s.project, false),
+        project: summary(&s.project, false, drafts_of(state, &s.project.id)),
         main_document: s.main_document,
         candidates: s.candidates,
         trust_prompt: s.trust_prompt,
@@ -168,7 +178,13 @@ fn release_current(state: &AppState) {
 #[tauri::command]
 pub fn project_list(state: State<AppState>) -> Result<Vec<cw::ProjectSummary>, AppError> {
     let r = workspace::recents(&deps(&state), 50).map_err(workspace_error)?;
-    Ok(r.iter().map(|(p, missing)| summary(p, *missing)).collect())
+    let counts = state.drafts.counts().unwrap_or_default();
+    Ok(r.iter()
+        .map(|(p, missing)| {
+            let n = counts.get(p.id.as_str()).copied().unwrap_or(0);
+            summary(p, *missing, n)
+        })
+        .collect())
 }
 
 #[tauri::command]

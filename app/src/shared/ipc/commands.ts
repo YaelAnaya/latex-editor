@@ -6,6 +6,9 @@ import type { CreateProjectInput } from "./generated/CreateProjectInput";
 import type { CspViolation } from "./generated/CspViolation";
 import type { DeletePreview } from "./generated/DeletePreview";
 import type { DocumentSnapshot } from "./generated/DocumentSnapshot";
+import type { DraftAck } from "./generated/DraftAck";
+import type { DraftDiscard } from "./generated/DraftDiscard";
+import type { DraftPut } from "./generated/DraftPut";
 import type { FileEntry } from "./generated/FileEntry";
 import type { FsCreateInput } from "./generated/FsCreateInput";
 import type { FsDeleteInput } from "./generated/FsDeleteInput";
@@ -13,9 +16,11 @@ import type { FsPathInput } from "./generated/FsPathInput";
 import type { FsRenameInput } from "./generated/FsRenameInput";
 import type { ProjectSetTrust } from "./generated/ProjectSetTrust";
 import type { ProjectSummary } from "./generated/ProjectSummary";
+import type { RecoveryDraft } from "./generated/RecoveryDraft";
 import type { SaveInput } from "./generated/SaveInput";
 import type { SaveOutcome } from "./generated/SaveOutcome";
 import type { SaveResult } from "./generated/SaveResult";
+import type { SessionState } from "./generated/SessionState";
 import type { SetMainDocumentInput } from "./generated/SetMainDocumentInput";
 import type { Settings } from "./generated/Settings";
 import type { SettingsPatch } from "./generated/SettingsPatch";
@@ -51,6 +56,12 @@ export interface CommandMap {
   fs_convert_utf8: { args: { input: ConvertUtf8Input }; result: DocumentSnapshot };
   fs_save: { args: { input: SaveInput }; result: SaveResult };
   fs_save_all: { args: { inputs: SaveInput[] }; result: SaveOutcome[] };
+  session_get: { args: { projectId: string }; result: SessionState | null };
+  session_put: { args: { input: SessionState }; result: null };
+  draft_put: { args: { input: DraftPut }; result: DraftAck };
+  draft_list: { args: { projectId: string }; result: RecoveryDraft[] };
+  draft_discard: { args: { input: DraftDiscard }; result: boolean };
+  app_close_resolve: { args: { proceed: boolean }; result: null };
 }
 
 export type Command = keyof CommandMap;
@@ -84,4 +95,10 @@ export const COMMANDS = {
   fs_convert_utf8: true,
   fs_save: true,
   fs_save_all: true,
+  session_get: true,
+  session_put: true,
+  draft_put: true,
+  draft_list: true,
+  draft_discard: true,
+  app_close_resolve: true,
 } satisfies Record<Command, true>;

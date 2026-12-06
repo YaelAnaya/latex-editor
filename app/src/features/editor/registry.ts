@@ -7,10 +7,13 @@ import type { DocumentSnapshot, SaveInput, SaveResult } from "@/shared/ipc";
 import { extensions, kindOf } from "./cm/setup";
 import { useEditorStatus } from "./statusStore";
 
+/** A snapshot whose file may not exist (yet): `diskHash` null = saving creates it (M2-06 recovery). */
+export type BufferSnapshot = Omit<DocumentSnapshot, "diskHash"> & { diskHash: string | null };
+
 export interface Buffer {
   path: string;
   /** What was read from disk: base for dirty detection, saving and conflicts (M2-04). */
-  snapshot: DocumentSnapshot;
+  snapshot: BufferSnapshot;
   state: EditorState;
   baseDoc: Text;
   scrollTop: number;
@@ -20,6 +23,13 @@ export interface Buffer {
 }
 
 const buffers = new Map<string, Buffer>();
+
+/** What happened to a buffer: Recovery Drafts and the session follow these (M2-06). */
+export type BufferEvent = "edit" | "selection" | "saved";
+let listener: (path: string, e: BufferEvent) => void = () => {};
+export function onBufferEvent(f: (path: string, e: BufferEvent) => void) {
+  listener = f;
+}
 
 /** The pane's view: changes to the buffer it shows go through it (listeners, scroll). */
 let shownView: EditorView | null = null;
@@ -45,7 +55,7 @@ export function isDirty(b: Buffer): boolean {
   return !b.state.doc.eq(b.baseDoc);
 }
 
-function publishStatus(state: EditorState, snapshot: DocumentSnapshot) {
+function publishStatus(state: EditorState, snapshot: BufferSnapshot) {
   const head = state.selection.main.head;
   const line = state.doc.lineAt(head);
   useEditorStatus.getState().set({
@@ -58,7 +68,7 @@ function publishStatus(state: EditorState, snapshot: DocumentSnapshot) {
 }
 
 /** Creates (or replaces) the buffer for a freshly read snapshot. */
-export function createBuffer(snapshot: DocumentSnapshot): Buffer {
+export function createBuffer(snapshot: BufferSnapshot): Buffer {
   const path = snapshot.path;
   const onUpdate = EditorView.updateListener.of((u) => {
     const b = buffers.get(path);
@@ -67,7 +77,8 @@ export function createBuffer(snapshot: DocumentSnapshot): Buffer {
     if (u.docChanged) {
       b.version += 1;
       useBuffers.getState().setDirty(path, isDirty(b));
-    }
+      listener(path, "edit");
+    } else if (u.selectionSet) listener(path, "selection");
     if (u.docChanged || u.selectionSet) publishStatus(u.state, b.snapshot);
   });
   const state = EditorState.create({
@@ -118,6 +129,7 @@ export function markSaved(path: string, saved: Text, result: SaveResult) {
   b.baseDoc = saved;
   b.snapshot = { ...b.snapshot, diskHash: result.diskHash, eol: result.eol };
   useBuffers.getState().setDirty(path, isDirty(b));
+  listener(path, "saved");
 }
 
 /**
@@ -130,24 +142,49 @@ export function applyDisk(snapshot: DocumentSnapshot): boolean {
   if (!b) return false;
   const s = b.snapshot;
   if (s.eol !== snapshot.eol || s.encoding !== snapshot.encoding || s.readOnly || snapshot.readOnly) return false;
-  const next = b.state.toText(snapshot.text);
-  const before = b.state.doc.toString();
-  const after = next.toString();
-  const changes = diff(before, after).map((c) => ({ from: c.fromA, to: c.toA, insert: after.slice(c.fromB, c.toB) }));
   b.snapshot = snapshot;
-  b.baseDoc = next;
-  const spec = { changes, userEvent: "reload" };
+  b.baseDoc = b.state.toText(snapshot.text);
+  changeText(b, snapshot.text, "reload");
+  return true;
+}
+
+/** Replaces the buffer's text with a minimal diff (cursor, scroll and undo kept), as one undoable step. */
+function changeText(b: Buffer, text: string, userEvent: string) {
+  const before = b.state.doc.toString();
+  const after = b.state.toText(text).toString();
+  const changes = diff(before, after).map((c) => ({ from: c.fromA, to: c.toA, insert: after.slice(c.fromB, c.toB) }));
+  const spec = { changes, userEvent };
   if (shownView && shownView.state === b.state) shownView.dispatch(spec);
   else if (changes.length > 0) {
     b.state = b.state.update(spec).state;
     b.version += 1;
+    listener(b.path, "edit");
   }
   useBuffers.getState().setDirty(b.path, isDirty(b));
-  return true;
+}
+
+/** Puts recovered text into a buffer as an unsaved change (undo goes back to the disk version). */
+export function recoverText(path: string, text: string) {
+  const b = buffers.get(path);
+  if (b) changeText(b, text, "input.recover");
+}
+
+/** Places the cursor/selection (clamped) and scroll of a buffer that isn't shown yet. */
+export function placeSelection(path: string, anchor: number, head: number, scrollTop: number) {
+  const b = buffers.get(path);
+  if (!b) return;
+  const len = b.state.doc.length;
+  b.state = b.state.update({ selection: EditorSelection.single(Math.min(anchor, len), Math.min(head, len)) }).state;
+  b.scrollTop = scrollTop;
+}
+
+/** Current scroll offset of a buffer (live from the pane when it is the shown one). */
+export function scrollTopOf(b: Buffer): number {
+  return shownView && shownView.state === b.state ? shownView.scrollDOM.scrollTop : b.scrollTop;
 }
 
 /** A fresh buffer for `snapshot` that keeps `from`'s cursor (clamped) and scroll; `from` defaults to the same path. */
-export function replaceBuffer(snapshot: DocumentSnapshot, from = buffers.get(snapshot.path)): Buffer {
+export function replaceBuffer(snapshot: BufferSnapshot, from = buffers.get(snapshot.path)): Buffer {
   const scrollTop = from && shownView?.state === from.state ? shownView.scrollDOM.scrollTop : (from?.scrollTop ?? 0);
   const b = createBuffer(snapshot);
   if (from) {

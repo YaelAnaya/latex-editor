@@ -13,6 +13,8 @@ pub struct ProjectSummary {
     pub trusted: bool,
     /// The folder is gone: offer "Locate".
     pub missing: bool,
+    /// Recovery Drafts left by a previous session (unsaved changes to review).
+    pub recovery_drafts: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
