@@ -1,6 +1,7 @@
 //! Composition root: builds adapters, registers IPC commands. No business
 //! logic lives here (TRD §1: IPC composes adapters).
 
+mod build_cmds;
 mod dto;
 mod errors;
 mod files_cmds;
@@ -10,8 +11,9 @@ mod workspace_cmds;
 
 use application::app_info::app_info as describe;
 use application::ports::{
-    Clock, DraftRepository, FolderLocks, IdGenerator, MainDocumentRepository, ProcessRunner,
-    ProjectFolders, ProjectRepository, SessionRepository, ToolchainConfig, TrustRepository,
+    BuildExecutor, BuildRepository, Clock, DraftRepository, FolderLocks, IdGenerator,
+    MainDocumentRepository, ProcessRunner, ProjectFolders, ProjectRepository,
+    ProjectSettingsRepository, SessionRepository, SourceReader, ToolchainConfig, TrustRepository,
 };
 use application::settings::{self as settings_uc, SettingsRepository};
 use contract::error::AppError;
@@ -20,10 +22,12 @@ use contract::system::{AppInfo, CspViolation};
 use contract::toolchain::{TexbinSource, ToolchainReport, ToolchainSetPath};
 use contract::trust::{Capabilities, ProjectSetTrust};
 use domain::ids::ProjectId;
+use infrastructure::build::UnavailableExecutor;
 use infrastructure::cache::{CacheManager, SweepPolicy};
 use infrastructure::clock::SystemClock;
+use infrastructure::db::builds::SqliteBuilds;
 use infrastructure::db::drafts::SqliteDrafts;
-use infrastructure::db::project_settings::SqliteMainDocument;
+use infrastructure::db::project_settings::{SqliteMainDocument, SqliteProjectSettings};
 use infrastructure::db::projects::SqliteProjects;
 use infrastructure::db::sessions::SqliteSessions;
 use infrastructure::db::settings::SqliteSettings;
@@ -39,6 +43,12 @@ use std::sync::atomic::{AtomicBool, AtomicU32};
 use std::sync::{Arc, Mutex};
 use tauri::{Manager, RunEvent, State, WindowEvent};
 
+/// A toolchain detection: the TeX bin directory probed and each tool's state.
+pub(crate) type Detected = (
+    Option<std::path::PathBuf>,
+    Vec<(String, domain::toolchain::ToolState)>,
+);
+
 pub(crate) struct AppState {
     settings: Box<dyn SettingsRepository>,
     pub(crate) projects: Box<dyn ProjectRepository>,
@@ -46,7 +56,7 @@ pub(crate) struct AppState {
     pub(crate) folders: Box<dyn ProjectFolders>,
     pub(crate) locks: Box<dyn FolderLocks>,
     pub(crate) clock: Arc<dyn Clock>,
-    pub(crate) ids: Box<dyn IdGenerator>,
+    pub(crate) ids: Arc<dyn IdGenerator>,
     /// The open Workspace and what lives as long as it: the Project Folder lock
     /// and the watcher.
     pub(crate) open: Mutex<Option<(ProjectId, Box<dyn Any + Send>)>>,
@@ -65,6 +75,16 @@ pub(crate) struct AppState {
     runner: Box<dyn ProcessRunner>,
     /// Serializes read-modify-write of settings.
     settings_lock: Mutex<()>,
+    /// Build settings per Project (M4-01).
+    pub(crate) project_settings: Box<dyn ProjectSettingsRepository>,
+    pub(crate) sources: Box<dyn SourceReader>,
+    pub(crate) builds: Arc<dyn BuildRepository>,
+    /// Unavailable until the latexmk runner lands (M4-03).
+    pub(crate) build_executor: Arc<dyn BuildExecutor>,
+    /// The open Workspace's Build scheduler (M4-01).
+    pub(crate) build: Mutex<Option<build_cmds::BuildSlot>>,
+    /// The last toolchain detection and the TeX bin directory it probed.
+    pub(crate) detected: Mutex<Option<Detected>>,
 }
 
 #[tauri::command]
@@ -123,6 +143,13 @@ async fn detect_report(state: &AppState) -> Result<ToolchainReport, AppError> {
             .map(|(t, _)| (*t, domain::toolchain::ToolState::Missing))
             .collect(),
     };
+    *state.detected.lock().unwrap_or_else(|p| p.into_inner()) = Some((
+        dir.clone(),
+        tools
+            .iter()
+            .map(|(n, s)| ((*n).to_owned(), s.clone()))
+            .collect(),
+    ));
     Ok(ToolchainReport {
         texbin_dir: dir.map(|d| d.to_string_lossy().into_owned()),
         source,
@@ -169,20 +196,25 @@ fn project_capabilities(
 }
 
 /// Grant/revoke Trust and toggle restricted shell-escape (needs Trust + `confirmed`).
+/// Revoking Trust, or restricted shell-escape, cancels the active Build and clears the queue.
 #[tauri::command]
 fn project_set_trust(
+    app: tauri::AppHandle,
     state: State<AppState>,
     input: serde_json::Value,
 ) -> Result<Capabilities, AppError> {
     let input: ProjectSetTrust = errors::parse_payload(input, "input", 4096)?;
     let id = ProjectId::parse(&input.project_id).map_err(|_| errors::invalid_project_id())?;
-    application::trust::apply(
+    let caps = application::trust::apply(
         state.trust.as_ref(),
         &id,
         dto::trust_event(input.change, input.confirmed),
     )
-    .map(dto::capabilities_to_dto)
-    .map_err(errors::trust_error)
+    .map_err(errors::trust_error)?;
+    if build_cmds::trust_change_cancels(input.change, caps.build) {
+        build_cmds::cancel_for(&app, &id);
+    }
+    Ok(dto::capabilities_to_dto(caps))
 }
 
 /// CSP violations reported by the WebView. Goes to the app log (stderr until
@@ -250,7 +282,7 @@ pub fn run() {
                 folders: Box::new(DiskFolders),
                 locks: Box::new(DiskLocks(data.join("locks"))),
                 clock: clock.clone(),
-                ids: Box::new(UuidV4),
+                ids: Arc::new(UuidV4),
                 open: Mutex::new(None),
                 generation: AtomicU32::new(0),
                 sessions: Box::new(SqliteSessions::new(db.clone())),
@@ -262,6 +294,12 @@ pub fn run() {
                 trust: Box::new(SqliteTrust::new(db.clone())),
                 runner: Box::new(Supervisor),
                 settings_lock: Mutex::new(()),
+                project_settings: Box::new(SqliteProjectSettings::new(db.clone())),
+                sources: Box::new(DiskFolders),
+                builds: Arc::new(SqliteBuilds::new(db.clone())),
+                build_executor: Arc::new(UnavailableExecutor),
+                build: Mutex::new(None),
+                detected: Mutex::new(None),
             });
             // An unbundled binary started from a terminal opens behind other windows otherwise (M0-01).
             if let Some(w) = app.get_webview_window("main") {
@@ -305,7 +343,11 @@ pub fn run() {
             lsp_cmds::lsp_stop,
             lsp_cmds::lsp_restart,
             lsp_cmds::lsp_connect,
-            lsp_cmds::lsp_send
+            lsp_cmds::lsp_send,
+            build_cmds::project_update_settings,
+            build_cmds::build_request,
+            build_cmds::build_cancel,
+            build_cmds::build_status
         ])
         // Closing the window or quitting first lets the frontend resolve unsaved
         // changes and flush Recovery Drafts and the session (APP_FLOW §7).

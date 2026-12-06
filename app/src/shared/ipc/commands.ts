@@ -1,6 +1,10 @@
 // Typed command map: one entry per backend command (crates/contract COMMANDS).
 import type { ChannelRef } from "./bridge";
 import type { AppInfo } from "./generated/AppInfo";
+import type { BuildCancelInput } from "./generated/BuildCancelInput";
+import type { BuildRequest } from "./generated/BuildRequest";
+import type { BuildRequestOutcome } from "./generated/BuildRequestOutcome";
+import type { BuildStatus } from "./generated/BuildStatus";
 import type { Capabilities } from "./generated/Capabilities";
 import type { ConvertUtf8Input } from "./generated/ConvertUtf8Input";
 import type { CreateProjectInput } from "./generated/CreateProjectInput";
@@ -18,7 +22,9 @@ import type { FsRenameInput } from "./generated/FsRenameInput";
 import type { LspConnection } from "./generated/LspConnection";
 import type { LspStatus } from "./generated/LspStatus";
 import type { ProjectSetTrust } from "./generated/ProjectSetTrust";
+import type { ProjectSettings } from "./generated/ProjectSettings";
 import type { ProjectSummary } from "./generated/ProjectSummary";
+import type { ProjectUpdateSettings } from "./generated/ProjectUpdateSettings";
 import type { RecoveryDraft } from "./generated/RecoveryDraft";
 import type { SaveInput } from "./generated/SaveInput";
 import type { SaveOutcome } from "./generated/SaveOutcome";
@@ -70,6 +76,10 @@ export interface CommandMap {
   lsp_restart: { args: { projectId: string }; result: LspStatus };
   lsp_connect: { args: { projectId: string; onMessage: ChannelRef }; result: LspConnection };
   lsp_send: { args: { projectId: string; message: string }; result: null };
+  project_update_settings: { args: { input: ProjectUpdateSettings }; result: ProjectSettings };
+  build_request: { args: { input: BuildRequest }; result: BuildRequestOutcome };
+  build_cancel: { args: { input: BuildCancelInput }; result: BuildStatus };
+  build_status: { args: { projectId: string }; result: BuildStatus };
 }
 
 export type Command = keyof CommandMap;
@@ -114,4 +124,8 @@ export const COMMANDS = {
   lsp_restart: true,
   lsp_connect: true,
   lsp_send: true,
+  project_update_settings: true,
+  build_request: true,
+  build_cancel: true,
+  build_status: true,
 } satisfies Record<Command, true>;

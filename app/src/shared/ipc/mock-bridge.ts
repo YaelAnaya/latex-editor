@@ -2,10 +2,16 @@ import { localStore } from "@/shared/storage/localStore";
 import type { IpcBridge } from "./bridge";
 import type { Args, Command, Result } from "./commands";
 import type { AppError } from "./generated/AppError";
+import type { BuildRequest } from "./generated/BuildRequest";
+import type { BuildRequestOutcome } from "./generated/BuildRequestOutcome";
+import type { BuildStatus } from "./generated/BuildStatus";
+import type { BuildTrigger } from "./generated/BuildTrigger";
 import type { Capabilities } from "./generated/Capabilities";
 import type { DraftPut } from "./generated/DraftPut";
+import type { Engine } from "./generated/Engine";
 import type { EventEnvelope } from "./generated/EventEnvelope";
 import type { FileEntry } from "./generated/FileEntry";
+import type { ProjectSettings } from "./generated/ProjectSettings";
 import type { ProjectSummary } from "./generated/ProjectSummary";
 import type { RecoveryDraft } from "./generated/RecoveryDraft";
 import type { SaveInput } from "./generated/SaveInput";
@@ -25,6 +31,24 @@ export function postToChannel(ref: unknown, message: unknown) {
   const id = (ref as { mockChannel?: number } | null)?.mockChannel;
   if (id !== undefined) channels.get(id)?.(message);
 }
+
+/** Events the mock "backend" emits go to the most recently created mock bridge. */
+let mockEmit: (event: string, env: EventEnvelope<unknown>) => void = () => {};
+
+const BUILD_STATE = "workspace://build-state";
+
+/** How long each phase of a mock Build lasts (ms); tests shorten them. */
+export const mockBuildTiming = { preparing: 150, running: 1200, validating: 150, canceling: 100 };
+
+const DEFAULT_PROJECT_SETTINGS: ProjectSettings = {
+  engine: "pdflatex",
+  autoBuild: true,
+  autoSave: false,
+  debounceMs: 800,
+  timeoutSeconds: 120,
+};
+const ENGINES: Engine[] = ["pdflatex", "xelatex", "lualatex"];
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, Math.trunc(v)));
 
 const DEFAULT_SETTINGS: Settings = { theme: "system", language: "system", editorFontSize: 14 };
 const SETTINGS_KEY = "latex-editor.mock.settings";
@@ -104,8 +128,11 @@ export function defaultHandlers(): Handlers {
       candidates: main ? [] : candidates,
       trustPrompt,
       capabilities: caps(t),
+      settings: settingsOf(p.id),
     };
   };
+  const projectSettings = new Map<string, ProjectSettings>();
+  const settingsOf = (id: string): ProjectSettings => ({ ...(projectSettings.get(id) ?? DEFAULT_PROJECT_SETTINGS) });
   const notFound = (): AppError => ({ code: "NOT_FOUND", messageKey: "error.folderNotFound", retryable: false });
 
   // A small in-memory Project tree for the Explorer (paths → "file" | "dir" | "symlink").
@@ -170,7 +197,223 @@ export function defaultHandlers(): Handlers {
   };
   const under = (p: string) => [...tree.keys()].filter((k) => k === p || k.startsWith(`${p}/`));
   const parentOf = (p: string) => (p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : "");
+
+  // M4-01: a Build scheduler like the backend's (one active Build, one pending request,
+  // debounced automatic requests), emitting `workspace://build-state` per Workspace generation.
+  let generation = 0;
+  type Plan = { trigger: BuildTrigger; main: string; engine: Engine };
+  const build = (() => {
+    let status: BuildStatus = { state: "idle", active: null, pending: null, last: null, available: true };
+    let pending: Plan | null = null;
+    let sequence = 0;
+    let counter = 0;
+    let timers: ReturnType<typeof setTimeout>[] = [];
+    let debounce: ReturnType<typeof setTimeout> | null = null;
+    const later = (ms: number, f: () => void) => timers.push(setTimeout(f, ms));
+    const emit = () => {
+      if (!open) return;
+      status = { ...status, pending: pending?.trigger ?? null };
+      mockEmit(BUILD_STATE, {
+        projectId: open,
+        workspaceGeneration: generation,
+        sequence: sequence++,
+        emittedAt: "2026-12-06T10:00:00Z",
+        payload: structuredClone(status),
+      });
+    };
+    const idleState = (): BuildStatus["state"] => (pending ? "queued" : "idle");
+    const finish = (id: string, result: "succeeded" | "failed" | "canceled") => {
+      const a = status.active;
+      if (!a || a.buildId !== id) return;
+      status = { ...status, active: null, state: "idle", last: { ...a, status: result, errorCode: null } };
+      if (pending?.trigger === "manual") start(pending);
+      else {
+        status.state = idleState();
+        emit();
+      }
+    };
+    const phase = (id: string, state: "running" | "validating") => {
+      if (status.active?.buildId !== id || status.state === "canceling") return;
+      status = { ...status, state };
+      emit();
+    };
+    const start = (plan: Plan) => {
+      pending = null;
+      const buildId = `00000000-0000-4000-9000-${String(++counter).padStart(12, "0")}`;
+      status = {
+        ...status,
+        state: "preparing",
+        active: { buildId, trigger: plan.trigger, mainDocument: plan.main, engine: plan.engine },
+      };
+      emit();
+      const t = mockBuildTiming;
+      later(t.preparing, () => phase(buildId, "running"));
+      later(t.preparing + t.running, () => phase(buildId, "validating"));
+      later(t.preparing + t.running + t.validating, () => {
+        if (status.state !== "canceling") finish(buildId, "succeeded");
+      });
+    };
+    return {
+      status: () => structuredClone({ ...status, pending: pending?.trigger ?? null }),
+      request(plan: Plan, debounceMs: number): "accepted" | "queued" {
+        if (plan.trigger === "manual" && !status.active) {
+          if (debounce) clearTimeout(debounce);
+          start(plan);
+          return "accepted";
+        }
+        pending = plan.trigger === "auto" && pending?.trigger === "manual" ? { ...plan, trigger: "manual" } : plan;
+        if (plan.trigger === "auto" && !status.active && pending.trigger === "auto") {
+          if (debounce) clearTimeout(debounce);
+          debounce = setTimeout(() => {
+            debounce = null;
+            if (pending && !status.active) start(pending);
+          }, debounceMs);
+        }
+        if (!status.active) status.state = "queued";
+        emit();
+        return "queued";
+      },
+      cancel(buildId?: string) {
+        // A stale cancel (that Build already ended) changes nothing, like the backend.
+        if (buildId && status.active?.buildId !== buildId) return this.status();
+        const dropped = pending !== null;
+        pending = null;
+        if (debounce) clearTimeout(debounce);
+        const a = status.active;
+        if (a && status.state !== "canceling" && (!buildId || buildId === a.buildId)) {
+          status = { ...status, state: "canceling" };
+          later(mockBuildTiming.canceling, () => finish(a.buildId, "canceled"));
+          emit();
+        } else if (dropped) {
+          if (!a) status.state = "idle";
+          emit();
+        }
+        return structuredClone({ ...status, pending: null });
+      },
+      /** Auto build turned off: a waiting automatic request is dropped. */
+      dropPendingAuto() {
+        if (pending?.trigger !== "auto") return;
+        pending = null;
+        if (debounce) clearTimeout(debounce);
+        if (!status.active) status.state = "idle";
+        emit();
+      },
+      reset() {
+        for (const t of timers) clearTimeout(t);
+        if (debounce) clearTimeout(debounce);
+        timers = [];
+        debounce = null;
+        pending = null;
+        sequence = 0;
+        status = { state: "idle", active: null, pending: null, last: null, available: true };
+      },
+    };
+  })();
+  const activate = (id: string) => {
+    build.reset();
+    generation += 1;
+    open = id;
+  };
+  const buildErr = (code: AppError["code"], messageKey: string, details?: AppError["details"]): AppError => ({
+    code,
+    messageKey,
+    retryable: false,
+    ...(details ? { details } : {}),
+  });
+  /** `% !TEX key = value` in the leading comment block, like `domain::magic`. */
+  const magic = (text: string, key: "root" | "program") => {
+    for (const line of text.split("\n").slice(0, 20)) {
+      const l = line.trim();
+      if (!l.startsWith("%")) {
+        if (l) break;
+        continue;
+      }
+      const m = /^%+\s*!tex\s+(?:ts-)?(\w+)\s*=\s*(.*)$/i.exec(l);
+      if (m?.[1]?.toLowerCase() === key) return m[2]?.trim() ?? "";
+    }
+    return null;
+  };
+  const resolveFrom = (from: string, ref: string) => {
+    const parts = parentOf(from) ? parentOf(from).split("/") : [];
+    for (const c of ref.split("/")) {
+      if (c === "..") {
+        if (parts.length === 0) return null;
+        parts.pop();
+      } else if (c && c !== ".") parts.push(c);
+    }
+    return parts.join("/");
+  };
+  const requestBuild = ({ input }: { input: BuildRequest }): BuildRequestOutcome => {
+    needOpen(input.projectId);
+    const p = projects.get(input.projectId);
+    if (!p) throw notFound();
+    if (!project(p.id).trusted) throw buildErr("NOT_TRUSTED", "error.notTrusted");
+    const s = settingsOf(p.id);
+    if (input.trigger === "auto" && !s.autoBuild)
+      return {
+        requestId: input.requestId,
+        disposition: "ignored",
+        mainDocument: null,
+        mainDocumentChanged: false,
+        engine: null,
+        rejectedProgram: null,
+        status: build.status(),
+      };
+    let main = p.main && contents.has(p.main) ? p.main : null;
+    let changed = false;
+    const active = input.activePath;
+    const rootRef = active?.endsWith(".tex") ? magic(contents.get(active) ?? "", "root") : null;
+    if (active && rootRef !== null) {
+      const ref = rootRef.toLowerCase().endsWith(".tex") ? rootRef : `${rootRef}.tex`;
+      const root = resolveFrom(active, ref);
+      if (!root || !contents.has(root))
+        throw buildErr("INVALID_ARGUMENT", "build.invalidRoot", { root: root ?? rootRef });
+      changed = root !== p.main;
+      main = root;
+    }
+    if (!main) throw buildErr("NOT_FOUND", "build.noMainDocument", { action: "chooseMainDocument" });
+    const program = magic(contents.get(main) ?? "", "program");
+    const allowed = ENGINES.find((e) => e === program?.toLowerCase());
+    const engine = allowed ?? s.engine;
+    if (changed) p.main = main;
+    const disposition = build.request({ trigger: input.trigger, main, engine }, s.debounceMs);
+    return {
+      requestId: input.requestId,
+      disposition,
+      mainDocument: main,
+      mainDocumentChanged: changed,
+      engine,
+      rejectedProgram: program !== null && !allowed ? program : null,
+      status: build.status(),
+    };
+  };
   return {
+    build_request: requestBuild,
+    build_cancel: ({ input }) => {
+      needOpen(input.projectId);
+      return build.cancel(input.buildId);
+    },
+    build_status: ({ projectId }) => {
+      needOpen(projectId);
+      return build.status();
+    },
+    project_update_settings: ({ input }) => {
+      const p = projects.get(input.projectId);
+      if (!p) throw notFound();
+      const cur = settingsOf(p.id);
+      const { engine, autoBuild, autoSave, debounceMs, timeoutSeconds } = input.patch;
+      if (engine !== undefined && !ENGINES.includes(engine)) throw invalid("engine", "not on the allowlist");
+      const next: ProjectSettings = {
+        engine: engine ?? cur.engine,
+        autoBuild: autoBuild ?? cur.autoBuild,
+        autoSave: autoSave ?? cur.autoSave,
+        debounceMs: clamp(debounceMs ?? cur.debounceMs, 300, 3000),
+        timeoutSeconds: clamp(timeoutSeconds ?? cur.timeoutSeconds, 30, 600),
+      };
+      projectSettings.set(p.id, next);
+      if (!next.autoBuild && open === p.id) build.dropPendingAuto();
+      return next;
+    },
     fs_list: ({ input }) => {
       needOpen(input.projectId);
       if (input.path && tree.get(input.path) !== "dir") throw fsErr("PATH_DENIED", "error.pathDenied");
@@ -358,14 +601,14 @@ export function defaultHandlers(): Handlers {
         candidates: [],
       };
       projects.set(p.id, p);
-      open = p.id;
+      activate(p.id);
       return state(p, true);
     },
     project_open_recent: ({ projectId }) => {
       const p = projects.get(projectId);
       if (!p) throw notFound();
       if (p.missing) throw notFound();
-      open = p.id;
+      activate(p.id);
       return state(p, false);
     },
     project_create_dialog: ({ input }) => {
@@ -381,7 +624,7 @@ export function defaultHandlers(): Handlers {
       };
       projects.set(p.id, p);
       project(p.id).trusted = true;
-      open = p.id;
+      activate(p.id);
       return state(p, false);
     },
     project_locate_dialog: ({ projectId }) => {
@@ -392,7 +635,7 @@ export function defaultHandlers(): Handlers {
       const t = project(p.id);
       t.trusted = false;
       t.restricted = false;
-      open = p.id;
+      activate(p.id);
       return state(p, true);
     },
     project_set_main_document: ({ input }) => {
@@ -409,7 +652,10 @@ export function defaultHandlers(): Handlers {
       return state(p, false);
     },
     project_close: ({ projectId }) => {
-      if (open === projectId) open = null;
+      if (open === projectId) {
+        open = null;
+        build.reset();
+      }
       return null;
     },
     toolchain_detect: () => report(),
@@ -428,6 +674,7 @@ export function defaultHandlers(): Handlers {
         case "revoke":
           t.trusted = false;
           t.restricted = false;
+          if (open === input.projectId) build.cancel();
           break;
         case "enableRestrictedShellEscape":
           if (!t.trusted)
@@ -489,6 +736,7 @@ export function createMockBridge(overrides: Partial<Handlers> = {}) {
       return { mockChannel: id };
     },
   };
+  mockEmit = (event, env) => bridge.emit(event, env);
   return bridge;
 }
 

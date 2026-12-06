@@ -86,6 +86,14 @@ pub fn root_of(active_rel: &str, text: &str) -> Option<Result<String, PathError>
     Some(resolve_relative(active_rel, &root))
 }
 
+/// Files that may carry magic comments: TeX sources (`.tex`, `.ltx`…), not `.bib` or assets.
+pub fn is_tex_source(rel: &str) -> bool {
+    let ext = rel.rsplit_once('.').map_or("", |(_, e)| e);
+    ["tex", "ltx", "sty", "cls", "dtx"]
+        .iter()
+        .any(|t| t.eq_ignore_ascii_case(ext))
+}
+
 /// Main Document candidates: files with `\documentclass` before `\begin{document}`, outside comments.
 pub fn is_main_candidate(text: &str) -> bool {
     for line in text.lines().take(400) {

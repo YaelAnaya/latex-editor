@@ -137,7 +137,9 @@ describe("Recovery Drafts and session restore (M2-06)", () => {
   it("a save racing later edits keeps the draft; it goes only when the saved version is the last one", async () => {
     const base = defaultHandlers();
     let release: () => void = () => {};
+    // Editing only: an automatic Build would save-all the later edit (M4-01).
     const r = await renderWorkspace({
+      trust: false,
       handlers: {
         ...base,
         fs_save: (args) => {

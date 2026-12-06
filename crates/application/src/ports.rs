@@ -151,3 +151,88 @@ pub trait FolderLocks: Send + Sync {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LockHeld;
+
+/// Port: the Project's Build settings (`project_settings`, defaults when no row exists).
+pub trait ProjectSettingsRepository: Send + Sync {
+    fn get(&self, id: &ProjectId) -> Result<domain::build::BuildSettings, AppErrorKind>;
+    fn set(
+        &self,
+        id: &ProjectId,
+        settings: &domain::build::BuildSettings,
+    ) -> Result<(), AppErrorKind>;
+}
+
+/// Port: the leading text of a Project file, read through the path policy.
+/// Magic comments live in the first lines; `None` if it can't be read.
+pub trait SourceReader: Send + Sync {
+    fn head(&self, root: &std::path::Path, rel: &str) -> Option<String>;
+}
+
+/// Port: whether a TeX tool can be used, without running anything.
+pub trait ToolReadiness: Send + Sync {
+    fn state(&self, tool: &str) -> domain::toolchain::ToolState;
+}
+
+/// One row of the `build` table as it is created.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BuildRecord {
+    pub id: String,
+    pub project_id: ProjectId,
+    pub root_tex: String,
+    pub engine: domain::magic::Engine,
+    pub trigger: domain::build::Trigger,
+    pub status: domain::build::Status,
+    pub started_at: String,
+}
+
+/// Port: durable Build history (`build` table). Only durable statuses are written.
+pub trait BuildRepository: Send + Sync {
+    fn insert(&self, record: &BuildRecord) -> Result<(), AppErrorKind>;
+    /// `finished_at` is set with a terminal status.
+    fn update(
+        &self,
+        build_id: &str,
+        status: domain::build::Status,
+        finished_at: Option<&str>,
+        error_code: Option<&str>,
+    ) -> Result<(), AppErrorKind>;
+}
+
+/// What one Build compiles (decided when it is requested; never from IPC input).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BuildPlan {
+    pub project_id: ProjectId,
+    /// The Project Folder (absolute).
+    pub project_root: std::path::PathBuf,
+    /// Validated, Project-relative `.tex` path.
+    pub main_document: String,
+    /// The active file the request was made from (re-resolved when a queued request starts).
+    pub active_path: Option<String>,
+    pub engine: domain::magic::Engine,
+    pub shell_escape: domain::trust::ShellEscape,
+    pub timeout: std::time::Duration,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BuildJob {
+    pub build_id: String,
+    pub trigger: domain::build::Trigger,
+    pub plan: BuildPlan,
+}
+
+/// Reports the phases a Build goes through (running, validating).
+pub type BuildProgress = std::sync::Arc<dyn Fn(domain::build::Phase) + Send + Sync>;
+
+/// Port: runs one Build (snapshot M4-02, latexmk M4-03). Cancellation stops the
+/// whole process tree and answers `Canceled`; it never holds workspace locks
+/// while compiling.
+pub trait BuildExecutor: Send + Sync {
+    /// False until a real runner is wired: requests are refused before anything starts.
+    fn available(&self) -> bool;
+    fn execute(
+        &self,
+        job: BuildJob,
+        cancel: Cancel,
+        progress: BuildProgress,
+    ) -> BoxFuture<'_, domain::build::Outcome>;
+}

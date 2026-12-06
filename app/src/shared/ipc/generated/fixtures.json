@@ -14,6 +14,74 @@
     "name": "LaTeX Editor",
     "version": "0.1.0"
   },
+  "buildCancelInput": {
+    "projectId": "4b0c4c1e-8f4e-4d38-9d43-1f7a1a2b3c4d"
+  },
+  "buildRequest": {
+    "activePath": "capítulos/intro.tex",
+    "projectId": "4b0c4c1e-8f4e-4d38-9d43-1f7a1a2b3c4d",
+    "requestId": "r1",
+    "trigger": "manual"
+  },
+  "buildRequestOutcome": {
+    "disposition": "queued",
+    "engine": "xelatex",
+    "mainDocument": "tesis.tex",
+    "mainDocumentChanged": true,
+    "rejectedProgram": "sh -c x",
+    "requestId": "r1",
+    "status": {
+      "active": {
+        "buildId": "8d1f2c3e-1b2a-4c5d-8e9f-0a1b2c3d4e5f",
+        "engine": "xelatex",
+        "mainDocument": "tesis.tex",
+        "trigger": "manual"
+      },
+      "available": true,
+      "last": {
+        "buildId": "11111111-1b2a-4c5d-8e9f-0a1b2c3d4e5f",
+        "engine": "pdflatex",
+        "errorCode": "TIMEOUT",
+        "mainDocument": "tesis.tex",
+        "status": "failed",
+        "trigger": "auto"
+      },
+      "pending": "auto",
+      "state": "running"
+    }
+  },
+  "buildStateEvent": {
+    "emittedAt": "2026-12-06T10:00:00Z",
+    "payload": {
+      "active": {
+        "buildId": "8d1f2c3e-1b2a-4c5d-8e9f-0a1b2c3d4e5f",
+        "engine": "xelatex",
+        "mainDocument": "tesis.tex",
+        "trigger": "manual"
+      },
+      "available": true,
+      "last": {
+        "buildId": "11111111-1b2a-4c5d-8e9f-0a1b2c3d4e5f",
+        "engine": "pdflatex",
+        "errorCode": "TIMEOUT",
+        "mainDocument": "tesis.tex",
+        "status": "failed",
+        "trigger": "auto"
+      },
+      "pending": "auto",
+      "state": "running"
+    },
+    "projectId": "4b0c4c1e-8f4e-4d38-9d43-1f7a1a2b3c4d",
+    "sequence": 5,
+    "workspaceGeneration": 2
+  },
+  "buildStatusIdle": {
+    "active": null,
+    "available": false,
+    "last": null,
+    "pending": null,
+    "state": "idle"
+  },
   "capabilities": {
     "build": true,
     "git": true,
@@ -56,7 +124,11 @@
     "lsp_stop",
     "lsp_restart",
     "lsp_connect",
-    "lsp_send"
+    "lsp_send",
+    "project_update_settings",
+    "build_request",
+    "build_cancel",
+    "build_status"
   ],
   "createProjectInput": {
     "bibliography": true,
@@ -119,6 +191,7 @@
     "text": "\\section{Intro}\n"
   },
   "events": {
+    "buildState": "workspace://build-state",
     "closeRequested": "app://close-requested",
     "fsChanged": "workspace://fs-changed",
     "lspState": "workspace://lsp-state"
@@ -195,6 +268,19 @@
   "projectSetTrust": {
     "change": "enableRestrictedShellEscape",
     "confirmed": true,
+    "projectId": "4b0c4c1e-8f4e-4d38-9d43-1f7a1a2b3c4d"
+  },
+  "projectSettings": {
+    "autoBuild": false,
+    "autoSave": true,
+    "debounceMs": 3000,
+    "engine": "lualatex",
+    "timeoutSeconds": 30
+  },
+  "projectUpdateSettings": {
+    "patch": {
+      "debounceMs": 10
+    },
     "projectId": "4b0c4c1e-8f4e-4d38-9d43-1f7a1a2b3c4d"
   },
   "recoveryDrafts": [
@@ -318,6 +404,13 @@
       "recoveryDrafts": 2,
       "rootPath": "/Users/me/Tésis",
       "trusted": false
+    },
+    "settings": {
+      "autoBuild": true,
+      "autoSave": false,
+      "debounceMs": 800,
+      "engine": "pdflatex",
+      "timeoutSeconds": 120
     },
     "trustPrompt": true
   }

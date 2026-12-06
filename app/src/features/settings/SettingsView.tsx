@@ -1,5 +1,6 @@
 import { ArrowLeft } from "lucide-react";
 import { useId } from "react";
+import { ENGINE_LABELS } from "@/features/build/BuildControls";
 import { useErrorText, useT } from "@/shared/i18n/i18n";
 import type { MessageKey } from "@/shared/i18n/messages";
 import { useSettingsBack } from "@/shared/settings/navigation";
@@ -14,6 +15,8 @@ import { Button } from "@/shared/ui/button";
 import { Choice } from "@/shared/ui/choice";
 import { Label } from "@/shared/ui/label";
 import { Slider } from "@/shared/ui/slider";
+import { Switch } from "@/shared/ui/switch";
+import { useWorkspace } from "@/shared/workspace/workspaceStore";
 import { ToolchainPanel } from "./ToolchainPanel";
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
@@ -34,6 +37,58 @@ function Row({ label, htmlFor, children }: { label: string; htmlFor?: string; ch
       <Label htmlFor={htmlFor}>{label}</Label>
       {children}
     </div>
+  );
+}
+
+/** Project-scoped Build settings (M4-01); restricted shell-escape stays with Trust. */
+function ProjectBuildSettings() {
+  const t = useT();
+  const current = useWorkspace((s) => s.current);
+  const update = useWorkspace((s) => s.updateSettings);
+  const ids = { engine: useId(), autoSave: useId() };
+  if (!current) return <p className="text-muted-foreground">{t("settings.buildHint")}</p>;
+  const s = current.settings;
+  return (
+    <>
+      <Row label={t("settings.engine")} htmlFor={ids.engine}>
+        <Choice
+          id={ids.engine}
+          label={t("settings.engine")}
+          value={s.engine}
+          onChange={(v) => void update({ engine: v as keyof typeof ENGINE_LABELS })}
+          options={Object.entries(ENGINE_LABELS).map(([value, label]) => ({ value, label }))}
+        />
+      </Row>
+      <Row label={t("settings.autoSave")} htmlFor={ids.autoSave}>
+        <Switch id={ids.autoSave} checked={s.autoSave} onCheckedChange={(v) => void update({ autoSave: v })} />
+      </Row>
+      <Row label={t("settings.debounce")}>
+        <div className="flex w-56 items-center gap-3">
+          <Slider
+            aria-label={t("settings.debounce")}
+            min={300}
+            max={3000}
+            step={100}
+            value={[s.debounceMs]}
+            onValueChange={([v]) => v !== undefined && void update({ debounceMs: v })}
+          />
+          <output className="w-16 text-right whitespace-nowrap tabular-nums">{s.debounceMs} ms</output>
+        </div>
+      </Row>
+      <Row label={t("settings.timeout")}>
+        <div className="flex w-56 items-center gap-3">
+          <Slider
+            aria-label={t("settings.timeout")}
+            min={30}
+            max={600}
+            step={10}
+            value={[s.timeoutSeconds]}
+            onValueChange={([v]) => v !== undefined && void update({ timeoutSeconds: v })}
+          />
+          <output className="w-16 text-right whitespace-nowrap tabular-nums">{s.timeoutSeconds} s</output>
+        </div>
+      </Row>
+    </>
   );
 }
 
@@ -106,6 +161,9 @@ export function SettingsView() {
               options={themes.map(([v, k]) => ({ value: v, label: t(k) }))}
             />
           </Row>
+        </Section>
+        <Section title={t("settings.build")}>
+          <ProjectBuildSettings />
         </Section>
         <Section title={t("settings.toolchain")}>
           <ToolchainPanel />

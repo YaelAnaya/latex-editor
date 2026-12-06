@@ -2,6 +2,11 @@
 //! parse the same JSON with the frontend validators. Written next to the generated types.
 
 use crate::COMMANDS;
+use crate::build::{
+    ActiveBuild, BuildCancelInput, BuildDisposition, BuildRequest, BuildRequestOutcome,
+    BuildResult, BuildResultStatus, BuildStateKind, BuildStatus, BuildTrigger, Engine,
+    ProjectSettings, ProjectSettingsPatch, ProjectUpdateSettings,
+};
 use crate::documents::{
     ConvertUtf8Input, DocumentSnapshot, DocumentVersion, Eol, ReadOnlyReason, SaveInput,
     SaveOutcome, SaveResult,
@@ -65,6 +70,38 @@ fn round_trips_and_writes_fixtures() {
         },
     };
 
+    let building = BuildStatus {
+        state: BuildStateKind::Running,
+        active: Some(ActiveBuild {
+            build_id: "8d1f2c3e-1b2a-4c5d-8e9f-0a1b2c3d4e5f".into(),
+            trigger: BuildTrigger::Manual,
+            main_document: "tesis.tex".into(),
+            engine: Engine::Xelatex,
+        }),
+        pending: Some(BuildTrigger::Auto),
+        last: Some(BuildResult {
+            build_id: "11111111-1b2a-4c5d-8e9f-0a1b2c3d4e5f".into(),
+            trigger: BuildTrigger::Auto,
+            main_document: "tesis.tex".into(),
+            engine: Engine::Pdflatex,
+            status: BuildResultStatus::Failed,
+            error_code: Some("TIMEOUT".into()),
+        }),
+        available: true,
+    };
+    assert!(
+        serde_json::from_str::<ProjectSettingsPatch>(r#"{"engine": "tectonic"}"#).is_err(),
+        "the engine allowlist is closed"
+    );
+    assert!(
+        serde_json::from_str::<ProjectSettingsPatch>(r#"{"shellEscape": "restricted"}"#).is_err(),
+        "shell-escape goes through project_set_trust"
+    );
+    assert!(
+        serde_json::from_str::<ProjectSettingsPatch>(r#"{"debounceMs": -1}"#).is_err(),
+        "negative numbers are rejected"
+    );
+
     // Round trips: what Rust writes, Rust reads back unchanged.
     let json = serde_json::to_value(&error).unwrap();
     assert_eq!(
@@ -89,7 +126,7 @@ fn round_trips_and_writes_fixtures() {
 
     let fixtures = serde_json::json!({
         "commands": COMMANDS,
-        "events": { "fsChanged": crate::files::FS_CHANGED_EVENT, "closeRequested": crate::session::CLOSE_REQUESTED_EVENT, "lspState": crate::lsp::LSP_STATE_EVENT },
+        "events": { "fsChanged": crate::files::FS_CHANGED_EVENT, "closeRequested": crate::session::CLOSE_REQUESTED_EVENT, "lspState": crate::lsp::LSP_STATE_EVENT, "buildState": crate::build::BUILD_STATE_EVENT },
         "appError": error,
         "appInfo": info,
         "settings": settings,
@@ -111,6 +148,7 @@ fn round_trips_and_writes_fixtures() {
             candidates: vec!["slides.tex".into(), "thesis.tex".into()],
             trust_prompt: true,
             capabilities: Capabilities { build: false, git: false, shell_escape: None, texlab_path: false },
+            settings: ProjectSettings { engine: Engine::Pdflatex, auto_build: true, auto_save: false, debounce_ms: 800, timeout_seconds: 120 },
         },
         "fileEntries": [
             FileEntry { name: "capítulos".into(), path: "capítulos".into(), kind: FileKind::Dir },
@@ -166,6 +204,27 @@ fn round_trips_and_writes_fixtures() {
         "lspStatus": LspStatus { state: LspStateKind::Ready, reason: None },
         "lspConnection": LspConnection { root_uri: "file:///Users/me/T%C3%A9sis/".into() },
         "createProjectInput": CreateProjectInput { title: "Mi tesis".into(), language: TemplateLanguage::Es, bibliography: true, git: false },
+        "buildRequest": BuildRequest { project_id: "4b0c4c1e-8f4e-4d38-9d43-1f7a1a2b3c4d".into(), trigger: BuildTrigger::Manual, request_id: "r1".into(), active_path: Some("capítulos/intro.tex".into()) },
+        "buildRequestOutcome": BuildRequestOutcome {
+            request_id: "r1".into(),
+            disposition: BuildDisposition::Queued,
+            main_document: Some("tesis.tex".into()),
+            main_document_changed: true,
+            engine: Some(Engine::Xelatex),
+            rejected_program: Some("sh -c x".into()),
+            status: building.clone(),
+        },
+        "buildStateEvent": EventEnvelope {
+            project_id: Some("4b0c4c1e-8f4e-4d38-9d43-1f7a1a2b3c4d".into()),
+            workspace_generation: 2,
+            sequence: 5,
+            emitted_at: "2026-12-06T10:00:00Z".into(),
+            payload: building,
+        },
+        "buildStatusIdle": BuildStatus { state: BuildStateKind::Idle, active: None, pending: None, last: None, available: false },
+        "buildCancelInput": BuildCancelInput { project_id: "4b0c4c1e-8f4e-4d38-9d43-1f7a1a2b3c4d".into(), build_id: None },
+        "projectSettings": ProjectSettings { engine: Engine::Lualatex, auto_build: false, auto_save: true, debounce_ms: 3000, timeout_seconds: 30 },
+        "projectUpdateSettings": ProjectUpdateSettings { project_id: "4b0c4c1e-8f4e-4d38-9d43-1f7a1a2b3c4d".into(), patch: ProjectSettingsPatch { debounce_ms: Some(10), ..Default::default() } },
         "projectSetTrust": ProjectSetTrust { project_id: "4b0c4c1e-8f4e-4d38-9d43-1f7a1a2b3c4d".into(), change: TrustChange::EnableRestrictedShellEscape, confirmed: true },
     });
     let dir = out_dir();
@@ -275,6 +334,31 @@ fn command_inputs_have_no_process_fields() {
             project_id: "p".into(),
             path: "a.tex".into(),
             saved: None,
+        })
+        .unwrap(),
+        serde_json::to_value(BuildRequest {
+            project_id: "p".into(),
+            trigger: BuildTrigger::Auto,
+            request_id: "r".into(),
+            active_path: Some("a.tex".into()),
+        })
+        .unwrap(),
+        serde_json::to_value(BuildCancelInput {
+            project_id: "p".into(),
+            build_id: Some("b".into()),
+        })
+        .unwrap(),
+        serde_json::to_value(ProjectUpdateSettings {
+            project_id: "p".into(),
+            patch: ProjectSettingsPatch::default(),
+        })
+        .unwrap(),
+        serde_json::to_value(ProjectSettingsPatch {
+            engine: Some(Engine::Xelatex),
+            auto_build: Some(true),
+            auto_save: Some(true),
+            debounce_ms: Some(800),
+            timeout_seconds: Some(120),
         })
         .unwrap(),
         serde_json::to_value(SessionState {

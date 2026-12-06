@@ -1,6 +1,8 @@
 import { useEffect, useRef } from "react";
 import { Group, Panel, Separator, useDefaultLayout } from "react-resizable-panels";
 import { Navigate, useParams } from "react-router";
+import { useBuildNotices } from "@/features/build/BuildControls";
+import { useAutoBuild, useBuildShortcut, useBuildStatus } from "@/features/build/buildStore";
 import { EditorPane } from "@/features/editor/EditorPane";
 import { useRecovery } from "@/features/editor/recoveryStore";
 import { useErrorText, useT } from "@/shared/i18n/i18n";
@@ -41,6 +43,7 @@ function Notices() {
   const errorText = useErrorText();
   const { current, error } = useWorkspace();
   const postponed = useRecovery((s) => s.postponed.length);
+  const buildNotes = useBuildNotices();
   if (!current) return null;
   const notes: { key: string; text: string; tone: "info" | "error"; action?: { label: string; run(): void } }[] = [];
   if (postponed > 0)
@@ -51,6 +54,7 @@ function Notices() {
       action: { label: t("recovery.review"), run: () => useRecovery.getState().review() },
     });
   if (error) notes.push({ key: "error", text: errorText(error.messageKey), tone: "error" });
+  notes.push(...buildNotes);
   if (!current.mainDocument)
     notes.push({
       key: "main",
@@ -115,6 +119,9 @@ function WorkspaceShell() {
   const projectId = useWorkspace((s) => s.current?.project.id);
   useFsWatch(projectId);
   useLspStatus(projectId);
+  useBuildStatus(projectId);
+  useAutoBuild(projectId);
+  useBuildShortcut();
   // Tabs, panels and recovered changes come back once per opened Project.
   useEffect(() => {
     if (projectId) void beginSession(projectId);

@@ -1,5 +1,6 @@
 //! Infrastructure layer: adapters for the application ports.
 
+pub mod build;
 pub mod cache;
 pub mod clock;
 pub mod db;

@@ -3,7 +3,7 @@ import { COMMANDS } from "./commands";
 import { IpcError, isAppError, toAppError } from "./errors";
 import { createSequenceTracker } from "./events";
 import fixtures from "./generated/fixtures.json";
-import { FS_CHANGED_EVENT, ipc, setBridge } from "./index";
+import { BUILD_STATE_EVENT, FS_CHANGED_EVENT, ipc, setBridge } from "./index";
 import { createMockBridge } from "./mock-bridge";
 import { isAppInfo, isSettings } from "./validate";
 
@@ -30,6 +30,55 @@ describe("IPC contract (fixtures written by crates/contract)", () => {
       },
     });
     expect(fixtures.fsChangedEvent.payload.changes[1]).not.toHaveProperty("diskHash");
+  });
+
+  it("Build DTOs (M4-01): request, outcome, state event and settings", () => {
+    expect(fixtures.events.buildState).toBe(BUILD_STATE_EVENT);
+    expect(fixtures.buildRequest).toEqual({
+      projectId: "4b0c4c1e-8f4e-4d38-9d43-1f7a1a2b3c4d",
+      trigger: "manual",
+      requestId: "r1",
+      activePath: "capítulos/intro.tex",
+    });
+    expect(fixtures.buildStateEvent).toMatchObject({
+      sequence: 5,
+      payload: { state: "running", pending: "auto", last: { status: "failed", errorCode: "TIMEOUT" }, available: true },
+    });
+    expect(fixtures.buildRequestOutcome).toMatchObject({ disposition: "queued", mainDocumentChanged: true });
+    expect(fixtures.buildStatusIdle).toEqual({
+      state: "idle",
+      active: null,
+      pending: null,
+      last: null,
+      available: false,
+    });
+    expect(fixtures.buildCancelInput).toEqual({ projectId: "4b0c4c1e-8f4e-4d38-9d43-1f7a1a2b3c4d" });
+    expect(fixtures.workspaceState.settings).toEqual({
+      engine: "pdflatex",
+      autoBuild: true,
+      autoSave: false,
+      debounceMs: 800,
+      timeoutSeconds: 120,
+    });
+    expect(fixtures.projectUpdateSettings.patch).toEqual({ debounceMs: 10 });
+  });
+
+  it("the mock clamps Project settings like the backend", async () => {
+    const bridge = createMockBridge();
+    setBridge(bridge);
+    const ws = await ipc.projectOpenDialog("Open");
+    const id = ws?.project.id ?? "";
+    expect(await ipc.projectUpdateSettings(id, { debounceMs: 10, timeoutSeconds: 9999, engine: "xelatex" })).toEqual({
+      engine: "xelatex",
+      autoBuild: true,
+      autoSave: false,
+      debounceMs: 300,
+      timeoutSeconds: 600,
+    });
+    // Without Trust nothing starts.
+    const err = await ipc.buildRequest({ projectId: id, trigger: "manual", requestId: "r" }).catch((e: unknown) => e);
+    expect((err as IpcError).appError.code).toBe("NOT_TRUSTED");
+    expect((await ipc.buildStatus(id)).state).toBe("idle");
   });
 });
 
