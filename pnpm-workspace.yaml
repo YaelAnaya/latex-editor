@@ -1,9 +1,62 @@
 packages:
   - app
 
-# Dependency versions must be at least two weeks old (docs/VERSION_MATRIX.md):
-# @codemirror/lsp-client's ranges would otherwise resolve releases from 2026-11-26.
-overrides:
-  vscode-languageserver-protocol: 3.18.5
-  vscode-jsonrpc: 10.0.0
-  vscode-languageserver-types: 3.18.5
+# Dependency versions must be at least two weeks old (docs/VERSION_MATRIX.md);
+# pnpm enforces it for every package it resolves, transitive ones included.
+minimumReleaseAge: 20160
+# Temporary: versions locked at the bootstrap (2026-12-04) before the policy
+# was enforced. Each is excluded at its exact version only, so any upgrade is
+# checked. All of them reach two weeks by 2026-12-18; remove this list then.
+minimumReleaseAgeExclude:
+  - "@babel/code-frame@7.29.17"
+  - "@babel/helper-validator-identifier@7.29.17"
+  - "@babel/runtime@7.29.17"
+  - "@codemirror/commands@6.11.2"
+  - "@codemirror/search@6.7.3"
+  - "@codemirror/view@6.44.2"
+  - "@lezer/common@1.5.7"
+  - "@lezer/lr@1.4.13"
+  - "@oxc-project/types@0.160.0"
+  - "@rolldown/binding-android-arm-eabi@1.3.4"
+  - "@rolldown/binding-android-arm64@1.3.4"
+  - "@rolldown/binding-darwin-arm64@1.3.4"
+  - "@rolldown/binding-darwin-x64@1.3.4"
+  - "@rolldown/binding-freebsd-x64@1.3.4"
+  - "@rolldown/binding-linux-arm-gnueabihf@1.3.4"
+  - "@rolldown/binding-linux-arm64-gnu@1.3.4"
+  - "@rolldown/binding-linux-arm64-musl@1.3.4"
+  - "@rolldown/binding-linux-ppc64-gnu@1.3.4"
+  - "@rolldown/binding-linux-s390x-gnu@1.3.4"
+  - "@rolldown/binding-linux-x64-gnu@1.3.4"
+  - "@rolldown/binding-linux-x64-musl@1.3.4"
+  - "@rolldown/binding-openharmony-arm64@1.3.4"
+  - "@rolldown/binding-wasm32-wasi@1.3.4"
+  - "@rolldown/binding-win32-arm64-msvc@1.3.4"
+  - "@rolldown/binding-win32-x64-msvc@1.3.4"
+  - "@tauri-apps/api@2.13.0"
+  - "@tauri-apps/cli-darwin-arm64@2.13.0"
+  - "@tauri-apps/cli-darwin-x64@2.13.0"
+  - "@tauri-apps/cli-linux-arm-gnueabihf@2.13.0"
+  - "@tauri-apps/cli-linux-arm64-gnu@2.13.0"
+  - "@tauri-apps/cli-linux-arm64-musl@2.13.0"
+  - "@tauri-apps/cli-linux-riscv64-gnu@2.13.0"
+  - "@tauri-apps/cli-linux-x64-gnu@2.13.0"
+  - "@tauri-apps/cli-linux-x64-musl@2.13.0"
+  - "@tauri-apps/cli-win32-arm64-msvc@2.13.0"
+  - "@tauri-apps/cli-win32-ia32-msvc@2.13.0"
+  - "@tauri-apps/cli-win32-x64-msvc@2.13.0"
+  - "@tauri-apps/cli@2.13.0"
+  - "@types/estree@1.0.11"
+  - "@types/react@19.3.3"
+  - "@vitejs/plugin-react@6.3.1"
+  - "enhanced-resolve@5.27.2"
+  - "lru-cache@11.5.4"
+  - "postcss@8.5.34"
+  - "rolldown@1.3.4"
+  - "source-map-js@1.3.0"
+  - "tinybench@6.2.5"
+  - "tinyexec@1.4.0"
+  - "tldts-core@7.6.4"
+  - "tldts@7.6.4"
+  - "undici@8.14.0"
+  - "vite@8.4.1"
