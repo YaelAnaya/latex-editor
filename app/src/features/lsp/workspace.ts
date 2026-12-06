@@ -71,6 +71,11 @@ export class EditorWorkspace extends Workspace {
     return toUri(this.host.rootUri, path);
   }
 
+  /** Project-relative path of a URI, or null when it is outside the Project Folder. */
+  pathOf(uri: string): string | null {
+    return toPath(this.host.rootUri, uri);
+  }
+
   /** A buffer was created (or replaced) for `path`: (re)open it on the server. */
   track(path: string, notify = true) {
     const languageId = languageOf(path);

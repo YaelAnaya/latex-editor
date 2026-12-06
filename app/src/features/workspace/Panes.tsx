@@ -1,11 +1,12 @@
 import { useEditorStatus } from "@/features/editor/statusStore";
 import { Explorer } from "@/features/explorer/Explorer";
+import { ReferencesPanel } from "@/features/lsp/ReferencesPanel";
 import { useT } from "@/shared/i18n/i18n";
 import { Button } from "@/shared/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/shared/ui/tabs";
 import { useWorkspace } from "@/shared/workspace/workspaceStore";
 import { restartLsp, useLsp } from "./useLspStatus";
-import { useWorkspaceUi } from "./workspaceStore";
+import { type BottomTab, useWorkspaceUi } from "./workspaceStore";
 
 function Empty({ children }: { children: React.ReactNode }) {
   return <p className="p-4 text-muted-foreground">{children}</p>;
@@ -45,9 +46,11 @@ export function PdfPane() {
 
 export function BottomPanel() {
   const t = useT();
+  const tab = useWorkspaceUi((s) => s.bottomTab);
+  const setTab = useWorkspaceUi((s) => s.setBottomTab);
   return (
     <section aria-label={t("bottom.label")} className="h-full bg-surface">
-      <Tabs defaultValue="problems" className="h-full gap-0">
+      <Tabs value={tab} onValueChange={(v) => setTab(v as BottomTab)} className="h-full gap-0">
         <TabsList className="h-9 rounded-none bg-transparent px-1">
           <TabsTrigger value="problems">{t("bottom.problems")}</TabsTrigger>
           <TabsTrigger value="log">{t("bottom.buildLog")}</TabsTrigger>
@@ -59,8 +62,8 @@ export function BottomPanel() {
         <TabsContent value="log">
           <Empty>{t("bottom.buildLogEmpty")}</Empty>
         </TabsContent>
-        <TabsContent value="refs">
-          <Empty>{t("bottom.referencesEmpty")}</Empty>
+        <TabsContent value="refs" className="min-h-0">
+          <ReferencesPanel />
         </TabsContent>
       </Tabs>
     </section>

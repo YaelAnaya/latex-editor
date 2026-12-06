@@ -92,7 +92,7 @@ Dialog 840×560, adapting, dimensions toolbar, header, column alignment and styl
 | Forward SyncTeX | Toolbar action and Ctrl/Cmd+Shift+Enter (check for collisions) |
 | Inverse SyncTeX | Alt+Click on PDF + keyboard action "Go to source from selected point" |
 | Undo / redo | Ctrl/Cmd+Z / Ctrl/Cmd+Shift+Z |
-| Location navigation | Alt+Left/Right (adapt if the OS intercepts it) |
+| Location navigation | Ctrl/Cmd+[ / ] everywhere, plus Alt+Left/Right on Windows/Linux (macOS keeps Alt+arrows for word movement) |
 
 Shortcuts are not OS-global; a single keymap per context, with no conflicts with MathLive/CM6 or native shortcuts. All have an equivalent menu item. Focus trap in dialogs, aria-live for build status without announcing every line, tree/tablist/grid semantics, labels on icon buttons, escape and focus restoration. The viewer will have a text layer and accessible page navigation; validate limitations of unstructured PDFs. Testing with VoiceOver/NVDA and keyboard. Do not depend on drag alone (resizers with arrows and controls). Support UI and font zoom; verify 900×600.
 

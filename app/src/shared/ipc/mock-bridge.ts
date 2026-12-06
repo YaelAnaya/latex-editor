@@ -329,28 +329,20 @@ export function defaultHandlers(): Handlers {
     },
     lsp_send: ({ projectId, message }) => {
       needOpen(projectId);
-      const m = JSON.parse(message) as { id?: number; method?: string };
+      const m = JSON.parse(message) as { id?: number; method?: string; params?: MockLspParams };
       if (m.id === undefined || !m.method) return null;
       const result =
         m.method === "initialize"
-          ? { capabilities: { textDocumentSync: 2, completionProvider: { triggerCharacters: ["\\", "{"] } } }
+          ? {
+              capabilities: {
+                textDocumentSync: 2,
+                completionProvider: { triggerCharacters: ["\\", "{"] },
+                ...MOCK_NAV_CAPABILITIES,
+              },
+            }
           : m.method === "textDocument/completion"
-            ? {
-                isIncomplete: false,
-                items: [
-                  { label: "section", kind: 3, detail: "command", insertText: "section" },
-                  { label: "subsection", kind: 3, detail: "command", insertText: "subsection" },
-                  { label: "knuth1984", kind: 18, detail: "@book", insertText: "knuth1984" },
-                  {
-                    label: "itemize",
-                    filterText: "begin itemize",
-                    kind: 15,
-                    insertTextFormat: 2,
-                    insertText: "begin{itemize}\n\t\\item $0\n\\end{itemize}",
-                  },
-                ],
-              }
-            : null;
+            ? MOCK_COMPLETION
+            : mockNavigation(m.method, m.params, contents);
       queueMicrotask(() => postToChannel(lspSink, JSON.stringify({ jsonrpc: "2.0", id: m.id, result })));
       return null;
     },
@@ -498,4 +490,58 @@ export function createMockBridge(overrides: Partial<Handlers> = {}) {
     },
   };
   return bridge;
+}
+
+// M3-03: a fixed completion list (commands, a citation key, an environment snippet).
+const MOCK_COMPLETION = {
+  isIncomplete: false,
+  items: [
+    { label: "section", kind: 3, detail: "command", insertText: "section" },
+    { label: "subsection", kind: 3, detail: "command", insertText: "subsection" },
+    { label: "knuth1984", kind: 18, detail: "@book", insertText: "knuth1984" },
+    {
+      label: "itemize",
+      filterText: "begin itemize",
+      kind: 15,
+      insertTextFormat: 2,
+      insertText: "begin{itemize}\n\t\\item $0\n\\end{itemize}",
+    },
+  ],
+};
+
+// M3-04: scripted navigation answers so the plain-browser dev mode and the e2e
+// tests can exercise hover, definition and references without TexLab. Only the
+// mock Project's citation key `knuth1984` (main.tex `\cite`, refs.bib entry)
+// has answers; everything else gets null, as a server with nothing to say.
+const MOCK_NAV_CAPABILITIES = { hoverProvider: true, definitionProvider: true, referencesProvider: true };
+const MOCK_ROOT = "file:///Users/demo/Demo/";
+type MockLspParams = { textDocument?: { uri?: string }; position?: { line: number; character: number } };
+
+function mockNavigation(method: string, params: MockLspParams | undefined, files: Map<string, string>): unknown {
+  const uri = params?.textDocument?.uri ?? "";
+  const pos = params?.position;
+  if (!uri.startsWith(MOCK_ROOT) || !pos) return null;
+  const line = files.get(decodeURIComponent(uri.slice(MOCK_ROOT.length)))?.split("\n")[pos.line] ?? "";
+  const at = line.indexOf("knuth1984");
+  if (at < 0 || pos.character < at || pos.character > at + 9) return null;
+  const range = (l: number, c: number) => ({ start: { line: l, character: c }, end: { line: l, character: c + 9 } });
+  const bib = { uri: `${MOCK_ROOT}refs.bib`, range: range(0, 6) };
+  switch (method) {
+    case "textDocument/hover":
+      return {
+        // Untrusted Markdown: the client must strip the script, the image and the link target.
+        contents: {
+          kind: "markdown",
+          value:
+            '**knuth1984** — *The TeXbook* (Knuth, 1984)\n\n<script>alert(1)</script><img src="x" onerror="alert(2)">\n\n[source](https://example.com)',
+        },
+        range: range(pos.line, at),
+      };
+    case "textDocument/definition":
+      return [bib];
+    case "textDocument/references":
+      return [{ uri: `${MOCK_ROOT}main.tex`, range: range(4, 6) }, bib];
+    default:
+      return null;
+  }
 }
