@@ -281,3 +281,91 @@ async fn no_build_lint_or_format_tool_runs_under_the_restricted_settings() {
     }
     h.bridge.shutdown().await;
 }
+
+impl Harness {
+    /// The next `publishDiagnostics` for `uri` that satisfies `pred` (others are skipped).
+    async fn diagnostics(&mut self, uri: &str, pred: impl Fn(&[Value]) -> bool) -> Value {
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
+        loop {
+            let msg = tokio::time::timeout_at(deadline, self.rx.recv())
+                .await
+                .expect("timeout waiting for diagnostics")
+                .expect("closed");
+            let v: Value = serde_json::from_str(&msg).unwrap();
+            if v["method"] == "textDocument/publishDiagnostics"
+                && v["params"]["uri"] == uri
+                && pred(v["params"]["diagnostics"].as_array().unwrap())
+            {
+                return v["params"].clone();
+            }
+        }
+    }
+}
+
+/// M3-05: the shapes the UI normalizes (app/src/features/diagnostics, app/src/features/outline).
+#[tokio::test]
+async fn diagnostics_and_document_symbols_have_the_shapes_the_problems_and_outline_expect() {
+    let Some(bin) = texlab() else { return };
+    let mut h = Harness::start(bin, |_, _| {}).await;
+    h.open("main.tex", &h.disk("main.tex"));
+    let clean = h.disk("chapters/intro.tex");
+    let broken = format!("{clean}\nSee \\ref{{sec:nowhere}}.\n\\section*{{Starred}}\n");
+    let uri = h.open("chapters/intro.tex", &broken);
+
+    // TexLab reports undefined references itself, without a version (the UI labels
+    // them potentially stale after an edit until the next publish).
+    let undefined = |d: &[Value]| d.iter().any(|x| x["message"] == "Undefined reference");
+    let params = h.diagnostics(&uri, undefined).await;
+    assert!(params.get("version").is_none_or(Value::is_null), "{params}");
+    let diag = params["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|x| x["message"] == "Undefined reference")
+        .unwrap()
+        .clone();
+    assert_eq!(diag["severity"], 1, "{diag}");
+    assert_eq!(
+        diag["range"]["start"],
+        after(&broken, "See \\ref{"),
+        "{diag}"
+    );
+
+    // Hierarchical DocumentSymbols (the bridge advertises hierarchicalDocumentSymbolSupport);
+    // sections are SymbolKind::Module and their range starts at the \section command.
+    let symbols = h
+        .request(
+            "textDocument/documentSymbol",
+            json!({"textDocument":{"uri":uri}}),
+        )
+        .await["result"]
+        .clone();
+    let roots = symbols.as_array().expect("a list of symbols");
+    let intro = roots
+        .iter()
+        .find(|s| s["name"] == "Introduction")
+        .unwrap_or_else(|| panic!("{symbols}"));
+    assert_eq!(intro["kind"], 2);
+    assert_eq!(intro["range"]["start"], json!({"line":0,"character":0}));
+    assert!(intro.get("location").is_none(), "not SymbolInformation");
+    assert!(
+        intro["children"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c["name"] == "Motivation"),
+        "{symbols}"
+    );
+    assert!(
+        symbols.to_string().contains("\"Starred\""),
+        "starred sections are listed: {symbols}"
+    );
+
+    // An edit that fixes it: the server publishes again (that refresh clears the stale label).
+    h.notify(
+        "textDocument/didChange",
+        json!({"textDocument":{"uri":uri,"version":2},"contentChanges":[{"text":clean}]}),
+    );
+    h.diagnostics(&uri, |d| !undefined(d)).await;
+    h.bridge.shutdown().await;
+}

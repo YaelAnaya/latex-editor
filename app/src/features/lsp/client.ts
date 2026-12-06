@@ -2,6 +2,7 @@
 // channel to the Rust bridge, which owns TexLab's lifecycle and policy (M3-01).
 import { LSPClient, type Transport } from "@codemirror/lsp-client";
 import { EditorView } from "@codemirror/view";
+import { lspDiagnostics } from "@/features/diagnostics/lspDiagnostics";
 import { useEditor } from "@/features/editor/editorStore";
 import { bufferPaths, getBuffer, onBufferEvent, setLspExtension } from "@/features/editor/registry";
 import { useLsp } from "@/features/workspace/useLspStatus";
@@ -78,7 +79,7 @@ export async function connectLsp(projectId: string, force = false): Promise<void
     rootUri,
     timeout: 10_000,
     sanitizeHTML: sanitize,
-    extensions: [completion, codeNavigation()],
+    extensions: [completion, codeNavigation(), lspDiagnostics(rootUri)],
     workspace: (c) => {
       workspace = new EditorWorkspace(c, {
         rootUri,
