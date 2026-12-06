@@ -121,15 +121,19 @@ function whenShown(path: string): Promise<EditorView | null> {
   });
 }
 
-/** Opens `path` in a tab with the cursor at `at` (an offset or LSP position), scrolled into view. */
-export async function reveal(path: string, at: number | LspPosition): Promise<boolean> {
+/**
+ * Opens `path` in a tab with the cursor at `at` (an offset, an LSP position, or
+ * a function of the buffer's document), scrolled into view.
+ */
+export async function reveal(path: string, at: number | LspPosition | ((doc: Text) => number)): Promise<boolean> {
   if (!(await useEditor.getState().open(path))) return false;
   const b = getBuffer(path);
   if (!b) return false;
   // At compact width the editor may be swapped out for the PDF: show it.
   useWorkspaceUi.setState({ compactPane: "editor" });
   const doc = b.state.doc;
-  const pos = typeof at === "number" ? Math.min(Math.max(at, 0), doc.length) : offsetOf(doc, at);
+  const clamp = (n: number) => Math.min(Math.max(n, 0), doc.length);
+  const pos = typeof at === "function" ? clamp(at(doc)) : typeof at === "number" ? clamp(at) : offsetOf(doc, at);
   const v = paneView();
   if (v && v.state === b.state) {
     v.dispatch({ selection: { anchor: pos }, scrollIntoView: true, userEvent: "select.definition" });

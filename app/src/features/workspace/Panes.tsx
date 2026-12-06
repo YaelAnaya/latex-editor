@@ -1,6 +1,8 @@
+import { ProblemsCount, ProblemsPanel } from "@/features/diagnostics/ProblemsPanel";
 import { useEditorStatus } from "@/features/editor/statusStore";
 import { Explorer } from "@/features/explorer/Explorer";
 import { ReferencesPanel } from "@/features/lsp/ReferencesPanel";
+import { Outline } from "@/features/outline/Outline";
 import { useT } from "@/shared/i18n/i18n";
 import { Button } from "@/shared/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/shared/ui/tabs";
@@ -18,16 +20,7 @@ export function Sidebar() {
   const title = activity === "explorer" ? t("activity.explorer") : t("activity.outline");
   return (
     <aside aria-label={title} className="flex h-full flex-col bg-surface">
-      {activity === "explorer" ? (
-        <Explorer />
-      ) : (
-        <>
-          <h2 className="flex h-9 items-center px-3 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-            {title}
-          </h2>
-          <Empty>{t("outline.empty")}</Empty>
-        </>
-      )}
+      {activity === "explorer" ? <Explorer /> : <Outline />}
     </aside>
   );
 }
@@ -52,12 +45,15 @@ export function BottomPanel() {
     <section aria-label={t("bottom.label")} className="h-full bg-surface">
       <Tabs value={tab} onValueChange={(v) => setTab(v as BottomTab)} className="h-full gap-0">
         <TabsList className="h-9 rounded-none bg-transparent px-1">
-          <TabsTrigger value="problems">{t("bottom.problems")}</TabsTrigger>
+          <TabsTrigger value="problems">
+            {t("bottom.problems")}
+            <ProblemsCount />
+          </TabsTrigger>
           <TabsTrigger value="log">{t("bottom.buildLog")}</TabsTrigger>
           <TabsTrigger value="refs">{t("bottom.references")}</TabsTrigger>
         </TabsList>
-        <TabsContent value="problems">
-          <Empty>{t("bottom.problemsEmpty")}</Empty>
+        <TabsContent value="problems" className="min-h-0">
+          <ProblemsPanel />
         </TabsContent>
         <TabsContent value="log">
           <Empty>{t("bottom.buildLogEmpty")}</Empty>
