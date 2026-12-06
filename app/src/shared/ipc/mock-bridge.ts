@@ -6,6 +6,8 @@ import type { Capabilities } from "./generated/Capabilities";
 import type { EventEnvelope } from "./generated/EventEnvelope";
 import type { FileEntry } from "./generated/FileEntry";
 import type { ProjectSummary } from "./generated/ProjectSummary";
+import type { SaveInput } from "./generated/SaveInput";
+import type { SaveResult } from "./generated/SaveResult";
 import type { Settings } from "./generated/Settings";
 import type { ToolchainReport } from "./generated/ToolchainReport";
 import type { WorkspaceState } from "./generated/WorkspaceState";
@@ -97,6 +99,7 @@ export function defaultHandlers(): Handlers {
     ["figuras/diagrama.png", "file"],
     ["enlace", "symlink"],
     ["antiguo.tex", "file"],
+    ["externo.tex", "file"],
   ]);
   const contents = new Map<string, string>([
     [
@@ -107,7 +110,29 @@ export function defaultHandlers(): Handlers {
     ["capítulos/intro.tex", "\\section{Introducción}\nTexto con acentos: canción, año.\n"],
     ["capítulos/método.tex", "\\section{Método}\n"],
     ["antiguo.tex", "Canción en Latin-1\n"],
+    ["externo.tex", "Versión original\n"],
   ]);
+  // Plays an external editor: externo.tex changes on disk right after it is first read.
+  let externalEditDone = false;
+  const save = (input: SaveInput): SaveResult => {
+    needOpen(input.projectId);
+    checkPath(input.path);
+    if (tree.get(input.path) === "symlink") throw fsErr("PATH_DENIED", "error.pathDenied");
+    const exists = contents.has(input.path);
+    const current = exists ? hashOf(contents.get(input.path) ?? "") : null;
+    if (current !== input.expectedDiskHash) throw fsErr("CONFLICT", "error.fileChanged");
+    const text = input.text.replace(/\r\n?/g, "\n");
+    contents.set(input.path, text);
+    tree.set(input.path, "file");
+    const eol = input.eol === "CRLF" ? "CRLF" : "LF";
+    return {
+      path: input.path,
+      diskHash: hashOf(text),
+      buffer: input.buffer,
+      eol,
+      eolNormalized: input.eol === "MIXED",
+    };
+  };
   const hashOf = (text: string) =>
     [...text]
       .reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7)
@@ -180,6 +205,10 @@ export function defaultHandlers(): Handlers {
       if (kind !== "file") throw fsErr("NOT_FOUND", "error.notFound");
       if (input.path.endsWith(".png")) throw fsErr("ENCODING_UNSUPPORTED", "error.binaryFile");
       const text = contents.get(input.path) ?? "";
+      if (input.path === "externo.tex" && !externalEditDone) {
+        externalEditDone = true;
+        contents.set(input.path, "Versión editada fuera\n");
+      }
       const legacy = input.path === "antiguo.tex" && !convertedLegacy;
       return {
         path: input.path,
@@ -198,6 +227,15 @@ export function defaultHandlers(): Handlers {
       convertedLegacy = true;
       return { path: input.path, text, diskHash: hashOf(text), eol: "LF", bom: false, encoding: "UTF-8" };
     },
+    fs_save: ({ input }) => save(input),
+    fs_save_all: ({ inputs }) =>
+      inputs.map((input) => {
+        try {
+          return { path: input.path, result: save(input) };
+        } catch (e) {
+          return { path: input.path, error: e as AppError };
+        }
+      }),
     project_list: () => [...projects.values()].map(({ main: _m, candidates: _c, ...s }) => s).reverse(),
     project_open_dialog: () => {
       const p: MockProject = {

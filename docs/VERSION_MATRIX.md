@@ -23,6 +23,7 @@ Pinned versions validated by the M0 spikes (#2–#6) and used by the product fro
 | vitest / jsdom / Testing Library | 5.1.1 / 31.0.1 / 16.3.3 | M1-01 | |
 | `@codemirror/state` / `view` / `commands` / `language` / `search` | 6.7.6 / 6.44.2 / 6.11.2 / 6.13.1 / 6.7.3 | M0-01 | CSP nonce carrier, literal search (M0-01 findings) |
 | `@codemirror/legacy-modes` / `@lezer/highlight` | 6.5.5 / 1.2.5 | M0-01 | sTeX StreamLanguage |
+| `@codemirror/merge` | 6.12.3 | M2-04 | Compare view for save conflicts; styles mount through each view's CSP nonce (Playwright CSP test) |
 | `@codemirror/lsp-client` | 6.3.1 | M0-02 | behind the Rust LSP bridge |
 | pdfjs-dist | 6.5.438 | M0-04 | local worker; `PDFDataRangeTransport` over binary IPC |
 

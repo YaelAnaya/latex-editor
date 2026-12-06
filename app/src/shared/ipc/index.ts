@@ -6,6 +6,7 @@ import type { CreateProjectInput } from "./generated/CreateProjectInput";
 import type { CspViolation } from "./generated/CspViolation";
 import type { NewEntryKind } from "./generated/NewEntryKind";
 import type { ProjectSetTrust } from "./generated/ProjectSetTrust";
+import type { SaveInput } from "./generated/SaveInput";
 import type { SettingsPatch } from "./generated/SettingsPatch";
 import { createMockBridge } from "./mock-bridge";
 import { tauriBridge } from "./tauri-bridge";
@@ -55,6 +56,8 @@ export const ipc = {
   fsReadText: (projectId: string, path: string) => call("fs_read_text", { input: { projectId, path } }),
   fsConvertUtf8: (projectId: string, path: string, expectedDiskHash: string) =>
     call("fs_convert_utf8", { input: { projectId, path, expectedDiskHash } }),
+  fsSave: (input: SaveInput) => call("fs_save", { input }),
+  fsSaveAll: (inputs: SaveInput[]) => call("fs_save_all", { inputs }),
 };
 
 /** Forwards CSP violations to the backend log. */
@@ -81,6 +84,9 @@ export type { FileEntry } from "./generated/FileEntry";
 export type { FileKind } from "./generated/FileKind";
 export type { LanguagePreference } from "./generated/LanguagePreference";
 export type { ProjectSummary } from "./generated/ProjectSummary";
+export type { SaveInput } from "./generated/SaveInput";
+export type { SaveOutcome } from "./generated/SaveOutcome";
+export type { SaveResult } from "./generated/SaveResult";
 export type { Settings } from "./generated/Settings";
 export type { SettingsPatch } from "./generated/SettingsPatch";
 export type { ThemePreference } from "./generated/ThemePreference";

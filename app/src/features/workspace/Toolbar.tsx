@@ -1,17 +1,27 @@
 import { ChevronDown, PanelBottom, PanelLeft, PanelRight, Play, Settings, Sigma } from "lucide-react";
 import { useId } from "react";
 import { useNavigate } from "react-router";
+import { useEditor } from "@/features/editor/editorStore";
 import { useT } from "@/shared/i18n/i18n";
 import { useOpenSettings } from "@/shared/settings/navigation";
 import { Button } from "@/shared/ui/button";
 import { Choice } from "@/shared/ui/choice";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/shared/ui/dropdown-menu";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuShortcut,
+  DropdownMenuTrigger,
+} from "@/shared/ui/dropdown-menu";
 import { IconButton } from "@/shared/ui/icon-button";
 import { Label } from "@/shared/ui/label";
 import { Separator } from "@/shared/ui/separator";
 import { Switch } from "@/shared/ui/switch";
 import { useWorkspace } from "@/shared/workspace/workspaceStore";
 import { useWorkspaceUi } from "./workspaceStore";
+
+const mac = typeof navigator !== "undefined" && /Mac/.test(navigator.platform);
 
 function ProjectMenu() {
   const t = useT();
@@ -26,6 +36,15 @@ function ProjectMenu() {
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start">
+        <DropdownMenuItem onSelect={() => void useEditor.getState().save()}>
+          {t("workspace.save")}
+          <DropdownMenuShortcut>{mac ? "⌘S" : "Ctrl+S"}</DropdownMenuShortcut>
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => void useEditor.getState().saveAll()}>
+          {t("workspace.saveAll")}
+          <DropdownMenuShortcut>{mac ? "⇧⌘S" : "Ctrl+Shift+S"}</DropdownMenuShortcut>
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
         <DropdownMenuItem
           onSelect={async () => {
             await close();

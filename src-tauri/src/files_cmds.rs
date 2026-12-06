@@ -6,9 +6,10 @@ use crate::AppState;
 use contract::documents as cd;
 use contract::error::{AppError, DetailValue, ErrorCode};
 use contract::files as cf;
+use domain::document::{Eol, MAX_TEXT_BYTES};
 use domain::ids::ProjectId;
 use domain::paths::PathError;
-use infrastructure::documents::{self as docs, DocError, Snapshot};
+use infrastructure::documents::{self as docs, DocError, SaveRequest, Snapshot};
 use infrastructure::project_fs::{FsError, Kind, ProjectFs};
 use tauri::{AppHandle, State};
 use tauri_plugin_opener::OpenerExt;
@@ -188,23 +189,34 @@ fn doc_error(e: DocError) -> AppError {
     match e {
         DocError::Fs(f) => fs_error(f),
         DocError::Binary => AppError::new(ErrorCode::EncodingUnsupported, "error.binaryFile"),
-        DocError::TooLarge => AppError::new(ErrorCode::LimitExceeded, "error.fileTooLarge").detail(
-            "maxBytes",
-            DetailValue::Number(domain::document::MAX_TEXT_BYTES as f64),
-        ),
+        DocError::TooLarge => AppError::new(ErrorCode::LimitExceeded, "error.fileTooLarge")
+            .detail("maxBytes", DetailValue::Number(MAX_TEXT_BYTES as f64)),
         DocError::Changed => AppError::new(ErrorCode::Conflict, "error.fileChanged"),
         DocError::AlreadyUtf8 => AppError::new(ErrorCode::InvalidArgument, "error.alreadyUtf8"),
+        DocError::NotUtf8 => AppError::new(ErrorCode::EncodingUnsupported, "error.saveNotUtf8"),
+    }
+}
+
+fn eol_to_dto(e: Eol) -> cd::Eol {
+    match e {
+        Eol::Lf => cd::Eol::Lf,
+        Eol::Crlf => cd::Eol::Crlf,
+        Eol::Mixed => cd::Eol::Mixed,
+    }
+}
+
+fn eol_from_dto(e: cd::Eol) -> Eol {
+    match e {
+        cd::Eol::Lf => Eol::Lf,
+        cd::Eol::Crlf => Eol::Crlf,
+        cd::Eol::Mixed => Eol::Mixed,
     }
 }
 
 fn snapshot(s: Snapshot) -> cd::DocumentSnapshot {
     cd::DocumentSnapshot {
         read_only: (!s.utf8).then_some(cd::ReadOnlyReason::NonUtf8),
-        eol: match s.eol {
-            domain::document::Eol::Lf => cd::Eol::Lf,
-            domain::document::Eol::Crlf => cd::Eol::Crlf,
-            domain::document::Eol::Mixed => cd::Eol::Mixed,
-        },
+        eol: eol_to_dto(s.eol),
         path: s.path,
         text: s.text,
         disk_hash: s.disk_hash,
@@ -238,4 +250,88 @@ pub fn fs_convert_utf8(
     docs::convert_to_utf8(&fs, &input.path, &input.expected_disk_hash)
         .map(snapshot)
         .map_err(doc_error)
+}
+
+/// JSON escaping can double LaTeX text (every backslash), plus the envelope.
+const SAVE_PAYLOAD_MAX: usize = 2 * MAX_TEXT_BYTES + 64 * 1024;
+const SAVE_ALL_MAX_FILES: usize = 500;
+const SAVE_ALL_PAYLOAD_MAX: usize = 64 * 1024 * 1024;
+
+fn save_one(fs: &ProjectFs, input: cd::SaveInput) -> Result<cd::SaveResult, AppError> {
+    let saved = docs::save(
+        fs,
+        SaveRequest {
+            path: &input.path,
+            text: &input.text,
+            expected_hash: input.expected_disk_hash.as_deref(),
+            eol: eol_from_dto(input.eol),
+            bom: input.bom,
+        },
+    )
+    .map_err(doc_error)?;
+    Ok(cd::SaveResult {
+        path: input.path,
+        disk_hash: saved.disk_hash,
+        buffer: input.buffer,
+        eol: eol_to_dto(saved.eol),
+        eol_normalized: saved.normalized,
+    })
+}
+
+/// Compare-and-swap atomic save (FR-01/FR-12): `CONFLICT` if the disk no longer
+/// has `expectedDiskHash`; nothing is written then.
+#[tauri::command]
+pub fn fs_save(
+    state: State<AppState>,
+    input: serde_json::Value,
+) -> Result<cd::SaveResult, AppError> {
+    let input: cd::SaveInput = crate::errors::parse_payload(input, "input", SAVE_PAYLOAD_MAX)?;
+    let fs = project_fs(&state, &input.project_id)?;
+    save_one(&fs, input)
+}
+
+/// Saves each file independently (each one atomic); a failure never touches the
+/// others and is reported in its own entry.
+#[tauri::command]
+pub fn fs_save_all(
+    state: State<AppState>,
+    inputs: serde_json::Value,
+) -> Result<Vec<cd::SaveOutcome>, AppError> {
+    let inputs: Vec<cd::SaveInput> =
+        crate::errors::parse_payload(inputs, "inputs", SAVE_ALL_PAYLOAD_MAX)?;
+    if inputs.len() > SAVE_ALL_MAX_FILES {
+        return Err(
+            AppError::new(ErrorCode::LimitExceeded, "error.limitExceeded")
+                .detail("field", DetailValue::Text("inputs".into()))
+                .detail("max", DetailValue::Number(SAVE_ALL_MAX_FILES as f64)),
+        );
+    }
+    let Some(first) = inputs.first() else {
+        return Ok(Vec::new());
+    };
+    if inputs.iter().any(|i| i.project_id != first.project_id) {
+        return Err(
+            AppError::new(ErrorCode::InvalidArgument, "error.invalidArgument")
+                .detail("field", DetailValue::Text("projectId".into())),
+        );
+    }
+    let fs = project_fs(&state, &first.project_id)?;
+    Ok(inputs
+        .into_iter()
+        .map(|input| {
+            let path = input.path.clone();
+            match save_one(&fs, input) {
+                Ok(r) => cd::SaveOutcome {
+                    path,
+                    result: Some(r),
+                    error: None,
+                },
+                Err(e) => cd::SaveOutcome {
+                    path,
+                    result: None,
+                    error: Some(e),
+                },
+            }
+        })
+        .collect())
 }

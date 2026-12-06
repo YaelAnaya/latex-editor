@@ -152,11 +152,13 @@ interface DocumentSnapshot {
   readOnly?: 'non-utf8' | 'symlink'; // non-utf8: text is a decoded view, not editable
 }
 interface SaveInput {
-  projectId: ProjectId; path: RelativePath; text: string;
-  expectedDiskHash: Hash | null; buffer: DocumentVersion;
-  eol: 'LF'|'CRLF'|'MIXED'; bom: boolean;
+  projectId: ProjectId; path: RelativePath; text: string; // any line breaks; the file gets `eol`
+  expectedDiskHash: Hash | null; // null = the file must not exist; no `force` flag exists
+  buffer: DocumentVersion; eol: 'LF'|'CRLF'|'MIXED'; bom: boolean;
 }
-interface SaveResult { path: RelativePath; diskHash: Hash; buffer: DocumentVersion }
+interface SaveResult { path: RelativePath; diskHash: Hash; buffer: DocumentVersion;
+  eol: 'LF'|'CRLF'; eolNormalized: boolean } // MIXED is written as the file's majority (LF on a tie)
+interface SaveOutcome { path: RelativePath; result?: SaveResult; error?: AppError }
 interface Diagnostic {
   id: string; source: 'lsp'|'build'; severity: 'error'|'warning'|'info'|'hint';
   message: string; code?: string; location?: Location;
@@ -190,7 +192,7 @@ Tauri `invoke` resolves a DTO or rejects with `AppError`; do not wrap success an
 | Files | `fs_list`, `fs_read_text` | `{ input: { projectId, path } }` ("" = root); `FileEntry { name, path, kind: file\|dir\|symlink\|other }[]`, one directory at a time, `.git`/build output/OS metadata hidden, symlinks listed but never followed / DocumentSnapshot |
 | Files | `fs_create`, `fs_rename`, `fs_delete_preview`, `fs_delete`, `fs_reveal` | `{ input: { projectId, path, kind } }` / `{ projectId, from, to }` (never replaces an existing target, no symlinks) / `{ projectId, path }` → `DeletePreview { paths, total }` / `{ projectId, path, expectedEntries }` (aborts with `CONFLICT` if the contents changed since confirmation) / reveal in the file manager. All require the Project to be the open Workspace (M2-02) |
 | Files | `fs_convert_utf8` | `{ input: { projectId, path, expectedDiskHash } }` after UI confirmation (inputenc warning); rewrites only that file as UTF-8 if its hash is unchanged (`CONFLICT` otherwise); DocumentSnapshot. `fs_read_text` returns `DocumentSnapshot { path, text, diskHash, eol, bom, encoding, readOnly? }`: UTF-8 (BOM stripped) is editable, UTF-16 with BOM or Windows-1252 is a read-only decoded view, binaries (NUL in the first 8 KiB) are `ENCODING_UNSUPPORTED`, files over 5 MiB `LIMIT_EXCEEDED` (M2-03) |
-| Files | `fs_save`, `fs_save_all` | SaveInput / SaveInput[]; per-file result or error |
+| Files | `fs_save`, `fs_save_all` | `{ input: SaveInput }` / `{ inputs: SaveInput[] }` (≤ 500 files). Compare-and-swap: the disk hash is checked before writing and again right before the atomic rename (temp file in the same directory, fsync, rename; the replaced file's permissions are kept); a mismatch is `CONFLICT` and writes nothing, so "Keep my copy" re-sends with the hash the user was shown. A file that is no longer UTF-8 on disk is `ENCODING_UNSUPPORTED`; text over 5 MiB `LIMIT_EXCEEDED`. `fs_save` returns SaveResult; `fs_save_all` returns one SaveOutcome per file, each file independent (M2-04) |
 | Session | `session_get`, `session_put` | layout, tabs, viewer; persisted snapshot |
 | Session | `draft_put`, `draft_list`, `draft_discard` | generation/revision/base hash/text; ACK/list |
 | Language | `lsp_start`, `lsp_stop`, `lsp_restart` | state and capabilities |
