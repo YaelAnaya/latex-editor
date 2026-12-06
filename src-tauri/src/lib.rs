@@ -4,12 +4,13 @@
 mod dto;
 mod errors;
 mod files_cmds;
+mod session_cmds;
 mod workspace_cmds;
 
 use application::app_info::app_info as describe;
 use application::ports::{
-    Clock, FolderLocks, IdGenerator, MainDocumentRepository, ProcessRunner, ProjectFolders,
-    ProjectRepository, ToolchainConfig, TrustRepository,
+    Clock, DraftRepository, FolderLocks, IdGenerator, MainDocumentRepository, ProcessRunner,
+    ProjectFolders, ProjectRepository, SessionRepository, ToolchainConfig, TrustRepository,
 };
 use application::settings::{self as settings_uc, SettingsRepository};
 use contract::error::AppError;
@@ -20,8 +21,10 @@ use contract::trust::{Capabilities, ProjectSetTrust};
 use domain::ids::ProjectId;
 use infrastructure::cache::{CacheManager, SweepPolicy};
 use infrastructure::clock::SystemClock;
+use infrastructure::db::drafts::SqliteDrafts;
 use infrastructure::db::project_settings::SqliteMainDocument;
 use infrastructure::db::projects::SqliteProjects;
+use infrastructure::db::sessions::SqliteSessions;
 use infrastructure::db::settings::SqliteSettings;
 use infrastructure::db::toolchain::SqliteToolchainConfig;
 use infrastructure::db::trust::SqliteTrust;
@@ -31,9 +34,9 @@ use infrastructure::process::Supervisor;
 use infrastructure::version::CrateVersion;
 use std::any::Any;
 use std::collections::HashSet;
-use std::sync::atomic::AtomicU32;
+use std::sync::atomic::{AtomicBool, AtomicU32};
 use std::sync::{Arc, Mutex};
-use tauri::{Manager, State};
+use tauri::{Manager, RunEvent, State, WindowEvent};
 
 pub(crate) struct AppState {
     settings: Box<dyn SettingsRepository>,
@@ -48,6 +51,12 @@ pub(crate) struct AppState {
     pub(crate) open: Mutex<Option<(ProjectId, Box<dyn Any + Send>)>>,
     /// Bumped each time a Workspace opens; stamps its events (BACKEND_SCHEMA §5).
     pub(crate) generation: AtomicU32,
+    pub(crate) sessions: Box<dyn SessionRepository>,
+    pub(crate) drafts: Box<dyn DraftRepository>,
+    /// The frontend was asked to resolve a close request at this time.
+    pub(crate) close_pending: Mutex<Option<std::time::Instant>>,
+    /// Closing for real: further close/exit requests are not held back.
+    pub(crate) exiting: AtomicBool,
     toolchain: Box<dyn ToolchainConfig>,
     pub(crate) trust: Box<dyn TrustRepository>,
     runner: Box<dyn ProcessRunner>,
@@ -241,6 +250,10 @@ pub fn run() {
                 ids: Box::new(UuidV4),
                 open: Mutex::new(None),
                 generation: AtomicU32::new(0),
+                sessions: Box::new(SqliteSessions::new(db.clone())),
+                drafts: Box::new(SqliteDrafts::new(db.clone())),
+                close_pending: Mutex::new(None),
+                exiting: AtomicBool::new(false),
                 toolchain: Box::new(SqliteToolchainConfig::new(db.clone(), clock.clone())),
                 trust: Box::new(SqliteTrust::new(db.clone())),
                 runner: Box::new(Supervisor),
@@ -277,10 +290,34 @@ pub fn run() {
             files_cmds::fs_read_text,
             files_cmds::fs_convert_utf8,
             files_cmds::fs_save,
-            files_cmds::fs_save_all
+            files_cmds::fs_save_all,
+            session_cmds::session_get,
+            session_cmds::session_put,
+            session_cmds::draft_put,
+            session_cmds::draft_list,
+            session_cmds::draft_discard,
+            session_cmds::app_close_resolve
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running the application");
+        // Closing the window or quitting first lets the frontend resolve unsaved
+        // changes and flush Recovery Drafts and the session (APP_FLOW §7).
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event
+                && session_cmds::hold_close(window.app_handle())
+            {
+                api.prevent_close();
+            }
+        })
+        .build(tauri::generate_context!())
+        .expect("error while building the application")
+        .run(|app, event| {
+            if let RunEvent::ExitRequested {
+                code: None, api, ..
+            } = event
+                && session_cmds::hold_close(app)
+            {
+                api.prevent_exit();
+            }
+        });
 }
 
 #[cfg(test)]

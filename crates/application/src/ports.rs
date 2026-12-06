@@ -2,7 +2,7 @@
 
 use crate::error::AppErrorKind;
 use domain::ids::ProjectId;
-use domain::project::{Project, Session};
+use domain::project::{Draft, Project, Session};
 
 pub trait Clock: Send + Sync {
     /// Current time, UTC ISO 8601 (`2026-12-05T10:00:00Z`).
@@ -23,6 +23,24 @@ pub trait SessionRepository: Send + Sync {
     /// Replaces the session and its tabs atomically.
     fn put(&self, session: &Session, updated_at: &str) -> Result<(), AppErrorKind>;
     fn get(&self, project_id: &ProjectId) -> Result<Option<Session>, AppErrorKind>;
+}
+
+/// Recovery Drafts, one per (Project, path).
+pub trait DraftRepository: Send + Sync {
+    /// Stores the draft unless the stored one is a later version of the same
+    /// buffer generation (writes can arrive out of order). False when ignored.
+    fn put(&self, draft: &Draft) -> Result<bool, AppErrorKind>;
+    fn list(&self, project_id: &ProjectId) -> Result<Vec<Draft>, AppErrorKind>;
+    /// Deletes the draft. With `saved` (generation, version), only if it was taken
+    /// from that generation at or before that version: a later edit keeps it.
+    fn discard(
+        &self,
+        project_id: &ProjectId,
+        path: &str,
+        saved: Option<(&str, u32)>,
+    ) -> Result<bool, AppErrorKind>;
+    /// Number of drafts per Project id.
+    fn counts(&self) -> Result<std::collections::HashMap<String, u32>, AppErrorKind>;
 }
 
 /// Cancellation flag shared with a running process; the runner polls it.

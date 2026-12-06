@@ -36,7 +36,14 @@ function Recent({ p, onOpen, onLocate }: { p: ProjectSummary; onOpen: () => void
   return (
     <li className="flex items-center gap-3 px-3 py-2">
       <div className="min-w-0 flex-1">
-        <p className="truncate font-medium">{p.displayName}</p>
+        <p className="flex items-center gap-2 font-medium">
+          <span className="truncate">{p.displayName}</span>
+          {p.recoveryDrafts > 0 && (
+            <span className="shrink-0 rounded bg-warning/15 px-1.5 py-0.5 text-xs font-normal text-warning">
+              {t("welcome.recoveryBadge")}
+            </span>
+          )}
+        </p>
         <p className="truncate text-xs text-muted-foreground" title={p.rootPath}>
           {p.rootPath} · {date}
         </p>
@@ -64,7 +71,10 @@ export function WelcomeView() {
   const openSettings = useOpenSettings();
   const ws = useWorkspace();
   const [creating, setCreating] = useState(false);
+  const [recoveryLater, setRecoveryLater] = useState(false);
   const { loadRecents } = ws;
+  // APP_FLOW §1: unsaved changes left by a crash are offered before anything else.
+  const recoverable = recoveryLater ? undefined : ws.recents.find((p) => p.recoveryDrafts > 0 && !p.missing);
 
   useEffect(() => {
     void loadRecents();
@@ -102,6 +112,22 @@ export function WelcomeView() {
             {t("welcome.open")}
           </Button>
         </div>
+        {recoverable && (
+          <div
+            role="status"
+            className="flex flex-wrap items-center gap-2 rounded-md border border-warning/40 px-3 py-2"
+          >
+            <p className="min-w-0 flex-1">
+              {t("welcome.recoveryBanner").replace("{project}", recoverable.displayName)}
+            </p>
+            <Button variant="ghost" size="sm" onClick={() => setRecoveryLater(true)}>
+              {t("welcome.recoveryLater")}
+            </Button>
+            <Button size="sm" disabled={ws.busy} onClick={async () => go(await ws.openRecent(recoverable.id))}>
+              {t("welcome.recoveryRestore")}
+            </Button>
+          </div>
+        )}
         {ws.error && (
           <p role="alert" className="rounded-md border border-error/40 px-3 py-2 text-error">
             {errorText(ws.error.messageKey)}

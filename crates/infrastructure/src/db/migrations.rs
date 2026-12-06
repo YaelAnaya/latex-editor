@@ -14,11 +14,18 @@ pub struct Migration {
     pub destructive: bool,
 }
 
-pub const MIGRATIONS: &[Migration] = &[Migration {
-    version: 1,
-    sql: include_str!("../../migrations/0001_initial.sql"),
-    destructive: false,
-}];
+pub const MIGRATIONS: &[Migration] = &[
+    Migration {
+        version: 1,
+        sql: include_str!("../../migrations/0001_initial.sql"),
+        destructive: false,
+    },
+    Migration {
+        version: 2,
+        sql: include_str!("../../migrations/0002_session_selection.sql"),
+        destructive: false,
+    },
+];
 
 pub fn backup_path(db: &Path, from_version: u32) -> PathBuf {
     let name = db
@@ -105,7 +112,7 @@ mod tests {
         drop(db);
         assert_eq!(
             Database::open(&path).unwrap().schema_version().unwrap(),
-            1,
+            MIGRATIONS.last().unwrap().version,
             "reopening applies nothing twice"
         );
     }
@@ -143,7 +150,8 @@ mod tests {
             )
             .unwrap();
             c.execute(
-                "INSERT INTO session_tab VALUES ('p', 'main.tex', 0, 0, 0, 0)",
+                "INSERT INTO session_tab (project_id, relative_path, tab_order, cursor_line, cursor_character)
+                 VALUES ('p', 'main.tex', 0, 0, 0)",
                 [],
             )
             .unwrap();
@@ -181,6 +189,11 @@ mod tests {
             },
             Migration {
                 version: 2,
+                sql: include_str!("../../migrations/0002_session_selection.sql"),
+                destructive: false,
+            },
+            Migration {
+                version: 3,
                 sql: "DROP TABLE project_settings; CREATE TABLE broken (",
                 destructive: true,
             },
@@ -200,7 +213,7 @@ mod tests {
         );
 
         let db = Database::open(&path).unwrap();
-        assert_eq!(db.schema_version().unwrap(), 1, "rolled back to v1");
+        assert_eq!(db.schema_version().unwrap(), 2, "rolled back to v2");
         let kept: String = db
             .read(|c| {
                 Ok(
@@ -222,7 +235,7 @@ mod tests {
             .unwrap();
         assert_eq!(still, 1, "the DROP was rolled back");
 
-        let backup = Connection::open(backup_path(&path, 1)).unwrap();
+        let backup = Connection::open(backup_path(&path, 2)).unwrap();
         let backed: String = backup
             .query_row("SELECT display_name FROM project", [], |r| r.get(0))
             .unwrap();
@@ -230,6 +243,37 @@ mod tests {
             backed, "Mine",
             "backup taken before the destructive migration"
         );
+    }
+
+    #[test]
+    fn v1_session_tabs_survive_the_selection_migration_without_a_backup() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("w.sqlite3");
+        let db = Database::open_with(&path, &MIGRATIONS[..1]).unwrap();
+        db.write(|c| {
+            c.execute_batch(
+                "INSERT INTO project VALUES ('p', '/x', 'k', 'X', 0, 't', 't');
+                 INSERT INTO session VALUES ('p', 'main.tex', '{}', '{}', 't');
+                 INSERT INTO session_tab VALUES ('p', 'main.tex', 0, 4, 2, 10);",
+            )
+            .map_err(db_err("seed"))
+        })
+        .unwrap();
+        drop(db);
+        let db = Database::open(&path).unwrap();
+        assert_eq!(db.schema_version().unwrap(), 2);
+        let row: (u32, Option<u32>) = db
+            .read(|c| {
+                Ok(c.query_row(
+                    "SELECT cursor_line, anchor_line FROM session_tab",
+                    [],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .unwrap())
+            })
+            .unwrap();
+        assert_eq!(row, (4, None));
+        assert!(!backup_path(&path, 1).exists(), "not destructive");
     }
 
     #[test]

@@ -4,4 +4,8 @@ export type ProjectSummary = { id: string, displayName: string, rootPath: string
 /**
  * The folder is gone: offer "Locate".
  */
-missing: boolean, };
+missing: boolean, 
+/**
+ * Recovery Drafts left by a previous session (unsaved changes to review).
+ */
+recoveryDrafts: number, };

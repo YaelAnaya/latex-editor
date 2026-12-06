@@ -106,6 +106,8 @@ flowchart TD
   Persist -->|Error| Work
 ```
 
+Implemented in M2-06: closing the window, quitting or "Close project" runs this flow (no Build or LSP yet, so those steps are skipped); Save all failing or hitting a conflict keeps the Workspace open. Welcome offers "Restore" / "Later" when a recent Project has Recovery Drafts, and marks it "Unsaved changes". Opening a Project restores its tabs (cursor, selection, scroll), active file and panel visibility; a file whose recovered changes still need a decision is not reopened over them. Returning from Settings keeps the open buffers.
+
 On restart after a crash: list Recovery Drafts, compare base hash with disk. Match → restore as a dirty buffer; differs → show diff and choose to recover the copy, reload from disk, or postpone; deleted file → restore as a buffer at a new path with a choice. Discarding requires confirmation. Postponing does not delete the Recovery Draft. If the Project Folder was moved or does not exist, offer "Locate": it keeps the same Project (session, Recovery Drafts, Artifacts, settings) and resets Trust. Opening it via "Open folder" creates a new Project; the previous one remains as a "not found" recent.
 
 ## 8. UI state matrix

@@ -3,6 +3,7 @@
 //! writer and a small pool of read connections.
 
 pub mod builds;
+pub mod drafts;
 pub mod migrations;
 pub mod project_settings;
 pub mod projects;

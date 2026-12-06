@@ -30,8 +30,18 @@ impl SessionRepository for SqliteSessions {
             tx.execute("DELETE FROM session_tab WHERE project_id = ?1", [s.project_id.as_str()]).map_err(db_err("write session"))?;
             for (order, t) in s.tabs.iter().enumerate() {
                 tx.execute(
-                    "INSERT INTO session_tab VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                    rusqlite::params![s.project_id.as_str(), t.relative_path, order as i64, t.cursor_line, t.cursor_character, t.scroll_top],
+                    "INSERT INTO session_tab (project_id, relative_path, tab_order, cursor_line, cursor_character, scroll_top, anchor_line, anchor_character)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                    rusqlite::params![
+                        s.project_id.as_str(),
+                        t.relative_path,
+                        order as i64,
+                        t.cursor_line,
+                        t.cursor_character,
+                        t.scroll_top,
+                        t.anchor.map(|a| a.0),
+                        t.anchor.map(|a| a.1)
+                    ],
                 )
                 .map_err(db_err("write session tab"))?;
             }
@@ -49,10 +59,25 @@ impl SessionRepository for SqliteSessions {
                 .map_err(db_err("read session"))?;
             let Some((active_path, layout_json, viewer_json)) = head else { return Ok(None) };
             let mut s = c
-                .prepare("SELECT relative_path, cursor_line, cursor_character, scroll_top FROM session_tab WHERE project_id = ?1 ORDER BY tab_order")
+                .prepare(
+                    "SELECT relative_path, cursor_line, cursor_character, scroll_top, anchor_line, anchor_character
+                     FROM session_tab WHERE project_id = ?1 ORDER BY tab_order",
+                )
                 .map_err(db_err("read session tabs"))?;
             let tabs = s
-                .query_map([id.as_str()], |r| Ok(SessionTab { relative_path: r.get(0)?, cursor_line: r.get(1)?, cursor_character: r.get(2)?, scroll_top: r.get(3)? }))
+                .query_map([id.as_str()], |r| {
+                    let anchor = match (r.get::<_, Option<u32>>(4)?, r.get::<_, Option<u32>>(5)?) {
+                        (Some(l), Some(c)) => Some((l, c)),
+                        _ => None,
+                    };
+                    Ok(SessionTab {
+                        relative_path: r.get(0)?,
+                        cursor_line: r.get(1)?,
+                        cursor_character: r.get(2)?,
+                        anchor,
+                        scroll_top: r.get(3)?,
+                    })
+                })
                 .map_err(db_err("read session tabs"))?
                 .collect::<Result<_, _>>()
                 .map_err(db_err("read session tabs"))?;
@@ -79,6 +104,7 @@ mod tests {
             relative_path: path.into(),
             cursor_line: 3,
             cursor_character: 1,
+            anchor: Some((2, 0)),
             scroll_top: 12.5,
         };
         let mut s = Session {

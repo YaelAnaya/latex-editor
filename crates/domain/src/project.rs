@@ -32,5 +32,24 @@ pub struct SessionTab {
     pub relative_path: String,
     pub cursor_line: u32,
     pub cursor_character: u32,
+    /// Where the selection starts (line, UTF-16 character); None = collapsed at the cursor.
+    pub anchor: Option<(u32, u32)>,
     pub scroll_top: f64,
+}
+
+/// Unsaved buffer text kept for crash recovery (FR-12, BACKEND_SCHEMA §2).
+/// `base_hash` is the disk state the edits started from (None: the file did not
+/// exist); generation + version identify the buffer state it was taken from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Draft {
+    pub project_id: ProjectId,
+    pub relative_path: String,
+    pub base_hash: Option<String>,
+    pub content: String,
+    /// "LF", "CRLF" or "MIXED".
+    pub eol: String,
+    pub bom: bool,
+    pub editor_generation: String,
+    pub buffer_version: u32,
+    pub updated_at: String,
 }

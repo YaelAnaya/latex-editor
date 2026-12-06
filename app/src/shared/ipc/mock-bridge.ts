@@ -3,11 +3,14 @@ import type { IpcBridge } from "./bridge";
 import type { Args, Command, Result } from "./commands";
 import type { AppError } from "./generated/AppError";
 import type { Capabilities } from "./generated/Capabilities";
+import type { DraftPut } from "./generated/DraftPut";
 import type { EventEnvelope } from "./generated/EventEnvelope";
 import type { FileEntry } from "./generated/FileEntry";
 import type { ProjectSummary } from "./generated/ProjectSummary";
+import type { RecoveryDraft } from "./generated/RecoveryDraft";
 import type { SaveInput } from "./generated/SaveInput";
 import type { SaveResult } from "./generated/SaveResult";
+import type { SessionState } from "./generated/SessionState";
 import type { Settings } from "./generated/Settings";
 import type { ToolchainReport } from "./generated/ToolchainReport";
 import type { WorkspaceState } from "./generated/WorkspaceState";
@@ -68,18 +71,27 @@ export function defaultHandlers(): Handlers {
     return t;
   };
   // Workspace: the "native dialogs" pick the next folder in MockFolders (tests can override handlers).
-  type MockProject = ProjectSummary & { main: string | null; candidates: string[] };
+  type MockProject = Omit<ProjectSummary, "recoveryDrafts"> & { main: string | null; candidates: string[] };
   const projects = new Map<string, MockProject>();
   let open: string | null = null;
   let convertedLegacy = false;
   let counter = 0;
   const newId = () => `00000000-0000-4000-8000-${String(++counter).padStart(12, "0")}`;
+  // Recovery Drafts and sessions per Project (they outlive a "restart" that keeps these handlers).
+  type MockDraft = RecoveryDraft & { generation: string; version: number };
+  const drafts = new Map<string, Map<string, MockDraft>>();
+  const sessions = new Map<string, SessionState>();
+  const draftsOf = (id: string) => drafts.get(id) ?? drafts.set(id, new Map()).get(id) ?? new Map<string, MockDraft>();
+  const summaryOf = ({ main: _m, candidates: _c, ...s }: MockProject): ProjectSummary => ({
+    ...s,
+    recoveryDrafts: draftsOf(s.id).size,
+  });
   const state = (p: MockProject, trustPrompt: boolean): WorkspaceState => {
     const t = project(p.id);
     p.trusted = t.trusted;
-    const { main, candidates, ...summary } = p;
+    const { main, candidates } = p;
     return {
-      project: { ...summary },
+      project: summaryOf(p),
       mainDocument: main,
       candidates: main ? [] : candidates,
       trustPrompt,
@@ -242,7 +254,51 @@ export function defaultHandlers(): Handlers {
           return { path: input.path, error: e as AppError };
         }
       }),
-    project_list: () => [...projects.values()].map(({ main: _m, candidates: _c, ...s }) => s).reverse(),
+    project_list: () => [...projects.values()].map(summaryOf).reverse(),
+    session_get: ({ projectId }) => {
+      needOpen(projectId);
+      return sessions.get(projectId) ?? null;
+    },
+    session_put: ({ input }) => {
+      needOpen(input.projectId);
+      for (const t of input.tabs) checkPath(t.path);
+      sessions.set(input.projectId, input);
+      return null;
+    },
+    draft_put: ({ input }: { input: DraftPut }) => {
+      needOpen(input.projectId);
+      checkPath(input.path);
+      const all = draftsOf(input.projectId);
+      const old = all.get(input.path);
+      const stored = !(old && old.generation === input.buffer.generation && old.version > input.buffer.version);
+      if (stored)
+        all.set(input.path, {
+          path: input.path,
+          text: input.text,
+          baseHash: input.baseHash,
+          eol: input.eol,
+          bom: input.bom,
+          updatedAt: "2026-12-05T10:00:00Z",
+          generation: input.buffer.generation,
+          version: input.buffer.version,
+        });
+      return { path: input.path, buffer: input.buffer, stored };
+    },
+    draft_list: ({ projectId }) => {
+      needOpen(projectId);
+      return [...draftsOf(projectId).values()]
+        .map(({ generation: _g, version: _v, ...d }) => d)
+        .sort((a, b) => a.path.localeCompare(b.path));
+    },
+    draft_discard: ({ input }) => {
+      needOpen(input.projectId);
+      const all = draftsOf(input.projectId);
+      const d = all.get(input.path);
+      if (!d) return false;
+      if (input.saved && (d.generation !== input.saved.generation || d.version > input.saved.version)) return false;
+      return all.delete(input.path);
+    },
+    app_close_resolve: () => null,
     project_open_dialog: () => {
       const p: MockProject = {
         id: newId(),

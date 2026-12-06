@@ -6,20 +6,27 @@ import {
   type FsChange,
   IpcError,
   ipc,
+  type RecoveryDraft,
   type SaveResult,
+  type SessionTab,
   toAppError,
 } from "@/shared/ipc";
 import { useWorkspace } from "@/shared/workspace/workspaceStore";
+import { adoptDraft, discardDraft } from "./drafts";
+import { useRecovery } from "./recoveryStore";
 import {
   applyDisk,
   type Buffer,
+  type BufferSnapshot,
   clearBuffers,
   createBuffer,
   deleteBuffer,
   getBuffer,
   isDirty,
   markSaved,
+  placeSelection,
   publishStatus,
+  recoverText,
   replaceBuffer,
   saveInput,
 } from "./registry";
@@ -35,7 +42,8 @@ export interface Conflict {
 
 export type Notice =
   | { key: "editor.eolNormalized"; file: string; eol: string }
-  | { key: "editor.saveAllFailed"; count: number };
+  | { key: "editor.saveAllFailed"; count: number }
+  | { key: "editor.recovered"; count: number };
 
 const inFlight = new Set<string>();
 /** Watcher checks that arrived while the path was being saved: re-run once the save settles. */
@@ -83,6 +91,15 @@ interface EditorStore {
   retarget(from: string, to: string): Promise<void>;
   /** The Explorer deleted `path`: tabs at or under it close (deleting is blocked while they have changes). */
   closeUnder(path: string): void;
+  /** Session restore: reopens a tab with its cursor, selection and scroll (not active). False if the file is gone. */
+  restoreTab(tab: SessionTab): Promise<boolean>;
+  /** Places a tab's saved cursor, selection and scroll again (after recovered text changed its lines). */
+  placeTab(tab: SessionTab): void;
+  /**
+   * Puts a Recovery Draft into a tab as unsaved changes on top of `disk` (null:
+   * the file doesn't exist, saving creates it). Never writes to disk.
+   */
+  recover(draft: RecoveryDraft, disk: DocumentSnapshot | null): void;
   reset(): void;
   clearError(): void;
   clearNotice(): void;
@@ -108,6 +125,11 @@ export const useEditor = create<EditorStore>((set, get) => ({
   notice: null,
   conflicts: [],
   async open(path) {
+    // Unsaved changes from a previous session wait for a decision first.
+    if (useRecovery.getState().postponed.some((i) => i.draft.path === path)) {
+      useRecovery.getState().review(path);
+      return false;
+    }
     if (get().tabs.includes(path)) {
       set({ active: path });
       return true;
@@ -128,7 +150,9 @@ export const useEditor = create<EditorStore>((set, get) => ({
   },
   activate: (path) => set({ active: path }),
   close(path, discard = false) {
-    if (useBuffers.getState().dirty.has(path) && !discard) return false;
+    const dirty = useBuffers.getState().dirty.has(path);
+    if (dirty && !discard) return false;
+    if (dirty) void discardDraft(path);
     deleteBuffer(path);
     set((s) => {
       const i = s.tabs.indexOf(path);
@@ -141,7 +165,7 @@ export const useEditor = create<EditorStore>((set, get) => ({
   async convertToUtf8(path) {
     const projectId = useWorkspace.getState().current?.project.id;
     const b = getBuffer(path);
-    if (!projectId || !b) return;
+    if (!projectId || !b?.snapshot.diskHash) return;
     try {
       createBuffer(await ipc.fsConvertUtf8(projectId, path, b.snapshot.diskHash));
       set((s) => ({ active: path, revision: s.revision + 1, error: null }));
@@ -195,6 +219,8 @@ export const useEditor = create<EditorStore>((set, get) => ({
       const snap = await readDisk(projectId, path);
       if (snap) adoptDisk(snap);
       get().dismissConflict(path);
+      // The user chose the disk version over their changes.
+      void discardDraft(path);
     } catch (e) {
       set({ error: asAppError(e) });
     }
@@ -216,7 +242,7 @@ export const useEditor = create<EditorStore>((set, get) => ({
     for (const r of removed) {
       for (const p of get().tabs.filter((t) => under(t, r.path))) {
         const b = getBuffer(p);
-        if (!b || isDirty(b) || inFlight.has(p)) continue;
+        if (!b || isDirty(b) || inFlight.has(p) || b.snapshot.diskHash === null) continue;
         for (const a of arrived) {
           const to =
             p === r.path
@@ -252,6 +278,52 @@ export const useEditor = create<EditorStore>((set, get) => ({
   },
   closeUnder(path) {
     for (const t of get().tabs.filter((p) => under(p, path))) get().close(t, true);
+  },
+  async restoreTab(tab) {
+    const projectId = projectIdNow();
+    if (!projectId || get().tabs.includes(tab.path)) return false;
+    let snap: DocumentSnapshot | null;
+    try {
+      snap = await readDisk(projectId, tab.path);
+    } catch {
+      return false;
+    }
+    if (!snap || get().tabs.includes(tab.path) || projectIdNow() !== projectId) return false;
+    createBuffer(snap);
+    get().placeTab(tab);
+    set((s) => ({ tabs: [...s.tabs, tab.path] }));
+    return true;
+  },
+  placeTab(tab) {
+    const b = getBuffer(tab.path);
+    if (!b) return;
+    const offset = (p: { line: number; character: number }) => {
+      const line = b.state.doc.line(Math.min(p.line + 1, b.state.doc.lines));
+      return line.from + Math.min(p.character, line.length);
+    };
+    placeSelection(tab.path, offset(tab.anchor ?? tab.cursor), offset(tab.cursor), tab.scrollTop);
+  },
+  recover(draft, disk) {
+    const open = getBuffer(draft.path);
+    // An open, unedited tab on the same disk version takes the text in place; otherwise a fresh buffer.
+    if (!open || isDirty(open) || open.snapshot.diskHash !== (disk?.diskHash ?? null)) {
+      const base: BufferSnapshot = disk ?? {
+        path: draft.path,
+        text: "",
+        diskHash: null,
+        eol: draft.eol,
+        bom: draft.bom,
+        encoding: "UTF-8",
+      };
+      replaceBuffer(base, open);
+    }
+    recoverText(draft.path, draft.text);
+    adoptDraft(draft.path);
+    set((s) => ({
+      tabs: s.tabs.includes(draft.path) ? s.tabs : [...s.tabs, draft.path],
+      revision: s.active === draft.path ? s.revision + 1 : s.revision,
+      conflicts: s.conflicts.filter((c) => c.path !== draft.path),
+    }));
   },
   reset() {
     clearBuffers();
@@ -337,7 +409,7 @@ async function checkNow(path: string, seen?: string) {
     pendingChecks.add(path);
     return;
   }
-  if (disk && disk.diskHash === b.snapshot.diskHash) return;
+  if (disk ? disk.diskHash === b.snapshot.diskHash : b.snapshot.diskHash === null) return;
   if (disk && !isDirty(b)) {
     adoptDisk(disk);
     useEditor.getState().dismissConflict(path);

@@ -1,13 +1,15 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { Group, Panel, Separator, useDefaultLayout } from "react-resizable-panels";
 import { Navigate, useParams } from "react-router";
 import { EditorPane } from "@/features/editor/EditorPane";
+import { useRecovery } from "@/features/editor/recoveryStore";
 import { useErrorText, useT } from "@/shared/i18n/i18n";
 import { localStore } from "@/shared/storage/localStore";
 import { Button } from "@/shared/ui/button";
 import { useWorkspace } from "@/shared/workspace/workspaceStore";
 import { ActivityRail } from "./ActivityRail";
 import { BottomPanel, PdfPane, Sidebar, StatusBar } from "./Panes";
+import { beginSession } from "./session";
 import { Toolbar } from "./Toolbar";
 import { TrustDialog } from "./TrustDialog";
 import { useCompact } from "./useCompact";
@@ -37,8 +39,16 @@ function Notices() {
   const t = useT();
   const errorText = useErrorText();
   const { current, error } = useWorkspace();
+  const postponed = useRecovery((s) => s.postponed.length);
   if (!current) return null;
-  const notes: { key: string; text: string; tone: "info" | "error" }[] = [];
+  const notes: { key: string; text: string; tone: "info" | "error"; action?: { label: string; run(): void } }[] = [];
+  if (postponed > 0)
+    notes.push({
+      key: "recovery",
+      text: t("recovery.waiting").replace("{count}", String(postponed)),
+      tone: "info",
+      action: { label: t("recovery.review"), run: () => useRecovery.getState().review() },
+    });
   if (error) notes.push({ key: "error", text: errorText(error.messageKey), tone: "error" });
   if (!current.mainDocument)
     notes.push({
@@ -58,10 +68,15 @@ function Notices() {
           className={
             n.tone === "error"
               ? "bg-surface px-3 py-1.5 text-xs text-error"
-              : "bg-surface px-3 py-1.5 text-xs text-muted-foreground"
+              : "flex items-center gap-2 bg-surface px-3 py-1.5 text-xs text-muted-foreground"
           }
         >
           {n.text}
+          {n.action && (
+            <Button variant="link" size="sm" className="h-auto p-0 text-xs" onClick={n.action.run}>
+              {n.action.label}
+            </Button>
+          )}
         </p>
       ))}
     </div>
@@ -72,11 +87,23 @@ export function WorkspaceView() {
   const { projectId } = useParams();
   const { current, busy, openRecent } = useWorkspace();
   const matches = current?.project.id === projectId;
-  // A direct route (dev reload, session restore later) reopens the Project through the backend.
+  // The Project this route was shown (or tried) for: once closed, it isn't reopened behind Welcome.
+  const tried = useRef<string | null>(null);
+  // A direct route (dev reload) reopens the Project through the backend, once.
   useEffect(() => {
-    if (!matches && projectId && !busy) void openRecent(projectId);
+    if (matches || !projectId) {
+      tried.current = projectId ?? null;
+      return;
+    }
+    if (!busy && tried.current !== projectId) {
+      tried.current = projectId;
+      void openRecent(projectId);
+    }
   }, [matches, projectId, busy, openRecent]);
-  if (!matches) return busy || !useWorkspace.getState().error ? null : <Navigate to="/" replace />;
+  if (!matches) {
+    const settled = tried.current === projectId && !busy;
+    return settled || useWorkspace.getState().error ? <Navigate to="/" replace /> : null;
+  }
   return <WorkspaceShell />;
 }
 
@@ -84,7 +111,12 @@ function WorkspaceShell() {
   const t = useT();
   const compact = useCompact();
   const ui = useWorkspaceUi();
-  useFsWatch(useWorkspace((s) => s.current?.project.id));
+  const projectId = useWorkspace((s) => s.current?.project.id);
+  useFsWatch(projectId);
+  // Tabs, panels and recovered changes come back once per opened Project.
+  useEffect(() => {
+    if (projectId) void beginSession(projectId);
+  }, [projectId]);
 
   // Entering compact width collapses the sidebar; state is kept, nothing unmounts the editor model.
   useEffect(() => {

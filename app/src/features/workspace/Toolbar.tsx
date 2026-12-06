@@ -19,6 +19,7 @@ import { Label } from "@/shared/ui/label";
 import { Separator } from "@/shared/ui/separator";
 import { Switch } from "@/shared/ui/switch";
 import { useWorkspace } from "@/shared/workspace/workspaceStore";
+import { closeProject } from "./closeFlow";
 import { useWorkspaceUi } from "./workspaceStore";
 
 const mac = typeof navigator !== "undefined" && /Mac/.test(navigator.platform);
@@ -26,7 +27,7 @@ const mac = typeof navigator !== "undefined" && /Mac/.test(navigator.platform);
 function ProjectMenu() {
   const t = useT();
   const navigate = useNavigate();
-  const { current, close } = useWorkspace();
+  const current = useWorkspace((s) => s.current);
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -47,8 +48,7 @@ function ProjectMenu() {
         <DropdownMenuSeparator />
         <DropdownMenuItem
           onSelect={async () => {
-            await close();
-            navigate("/");
+            if (await closeProject()) navigate("/");
           }}
         >
           {t("workspace.closeProject")}
