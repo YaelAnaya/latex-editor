@@ -1,4 +1,5 @@
 // Typed command map: one entry per backend command (crates/contract COMMANDS).
+import type { ChannelRef } from "./bridge";
 import type { AppInfo } from "./generated/AppInfo";
 import type { Capabilities } from "./generated/Capabilities";
 import type { ConvertUtf8Input } from "./generated/ConvertUtf8Input";
@@ -14,6 +15,7 @@ import type { FsCreateInput } from "./generated/FsCreateInput";
 import type { FsDeleteInput } from "./generated/FsDeleteInput";
 import type { FsPathInput } from "./generated/FsPathInput";
 import type { FsRenameInput } from "./generated/FsRenameInput";
+import type { LspConnection } from "./generated/LspConnection";
 import type { LspStatus } from "./generated/LspStatus";
 import type { ProjectSetTrust } from "./generated/ProjectSetTrust";
 import type { ProjectSummary } from "./generated/ProjectSummary";
@@ -66,6 +68,8 @@ export interface CommandMap {
   lsp_start: { args: { projectId: string }; result: LspStatus };
   lsp_stop: { args: { projectId: string }; result: LspStatus };
   lsp_restart: { args: { projectId: string }; result: LspStatus };
+  lsp_connect: { args: { projectId: string; onMessage: ChannelRef }; result: LspConnection };
+  lsp_send: { args: { projectId: string; message: string }; result: null };
 }
 
 export type Command = keyof CommandMap;
@@ -108,4 +112,6 @@ export const COMMANDS = {
   lsp_start: true,
   lsp_stop: true,
   lsp_restart: true,
+  lsp_connect: true,
+  lsp_send: true,
 } satisfies Record<Command, true>;

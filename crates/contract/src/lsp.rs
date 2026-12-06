@@ -29,3 +29,12 @@ pub struct LspStatus {
     #[ts(optional)]
     pub reason: Option<String>,
 }
+
+/// Result of `lsp_connect`: the Project Folder as the server sees it (canonical
+/// `file:` URI ending in `/`); document URIs are built relative to it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct LspConnection {
+    pub root_uri: String,
+}

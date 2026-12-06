@@ -5,6 +5,7 @@ import { discardDraft, draftChanged, draftSaved, flushDrafts, resetDrafts } from
 import { useEditor } from "@/features/editor/editorStore";
 import { type RecoveryItem, sameText, useRecovery } from "@/features/editor/recoveryStore";
 import { getBuffer, onBufferEvent, scrollTopOf } from "@/features/editor/registry";
+import { disconnectLsp } from "@/features/lsp/client";
 import { type DocumentSnapshot, IpcError, ipc, type RecoveryDraft, type SessionState } from "@/shared/ipc";
 import { useWorkspace } from "@/shared/workspace/workspaceStore";
 import { useWorkspaceUi } from "./workspaceStore";
@@ -165,6 +166,7 @@ export function endSession() {
   timer = undefined;
   resetDrafts();
   useRecovery.getState().reset();
+  disconnectLsp();
   useEditor.getState().reset();
 }
 
@@ -178,7 +180,7 @@ export async function persistNow() {
 onBufferEvent((path, e) => {
   if (e === "edit") draftChanged(path);
   else if (e === "saved") draftSaved(path);
-  sessionChanged();
+  if (e !== "open" && e !== "close") sessionChanged();
 });
 useEditor.subscribe((s, prev) => {
   if (s.tabs !== prev.tabs || s.active !== prev.active) sessionChanged();

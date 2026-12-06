@@ -303,7 +303,9 @@ pub fn run() {
             session_cmds::app_close_resolve,
             lsp_cmds::lsp_start,
             lsp_cmds::lsp_stop,
-            lsp_cmds::lsp_restart
+            lsp_cmds::lsp_restart,
+            lsp_cmds::lsp_connect,
+            lsp_cmds::lsp_send
         ])
         // Closing the window or quitting first lets the frontend resolve unsaved
         // changes and flush Recovery Drafts and the session (APP_FLOW §7).

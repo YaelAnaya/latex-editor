@@ -24,7 +24,7 @@ Pinned versions validated by the M0 spikes (#2–#6) and used by the product fro
 | `@codemirror/state` / `view` / `commands` / `language` / `search` | 6.7.6 / 6.44.2 / 6.11.2 / 6.13.1 / 6.7.3 | M0-01 | CSP nonce carrier, literal search (M0-01 findings) |
 | `@codemirror/legacy-modes` / `@lezer/highlight` | 6.5.5 / 1.2.5 | M0-01 | sTeX StreamLanguage |
 | `@codemirror/merge` | 6.12.3 | M2-04 | Compare view for save conflicts; styles mount through each view's CSP nonce (Playwright CSP test) |
-| `@codemirror/lsp-client` | 6.3.1 | M0-02 | behind the Rust LSP bridge |
+| `@codemirror/lsp-client` | 6.3.1 | M0-02, M3-02 | behind the Rust LSP bridge, over a Tauri channel; pulls @codemirror/autocomplete 6.20.4, @codemirror/lint 6.9.8, marked 15.0.12 |
 | pdfjs-dist | 6.5.438 | M0-04 | local worker; `PDFDataRangeTransport` over binary IPC |
 
 ## Backend (Rust crates)
@@ -35,6 +35,7 @@ Pinned versions validated by the M0 spikes (#2–#6) and used by the product fro
 | tauri-plugin-single-instance | 2.5.x | M0-05 | must be the first plugin |
 | cap-std / cap-fs-ext | 4.0.3 | M0-05 | ProjectFs |
 | lopdf | 0.48 | M0-04 | MediaBox/CropBox/Rotate |
+| vscode-languageserver-protocol / vscode-jsonrpc / -types | 3.18.5 / 10.0.0 / 3.18.5 | M3-02 | Type-only dependencies of lsp-client, pinned with pnpm `overrides`: the ranges resolved 2026-11-26 releases (under two weeks) |
 | url | 2.5.9 | M3-01 | `file:` URIs for the LSP bridge (already in the tree through Tauri) |
 | notify | 8.2.2 | M2-05 | Project watcher (FSEvents on macOS, inotify on Linux, ReadDirectoryChangesW on Windows); 9.0.0 skipped: two weeks old and a new major |
 | tokio | 1.x | M0-02, M0-03 | process supervision |

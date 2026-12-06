@@ -1,6 +1,6 @@
 // Editor buffers live here, owned by CodeMirror (ADR-10): never copied into React state.
 import { diff } from "@codemirror/merge";
-import { EditorSelection, EditorState, type Text } from "@codemirror/state";
+import { Compartment, EditorSelection, EditorState, type Extension, type Text } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { useBuffers } from "@/shared/buffers/buffersStore";
 import type { DocumentSnapshot, SaveInput, SaveResult } from "@/shared/ipc";
@@ -24,11 +24,40 @@ export interface Buffer {
 
 const buffers = new Map<string, Buffer>();
 
-/** What happened to a buffer: Recovery Drafts and the session follow these (M2-06). */
-export type BufferEvent = "edit" | "selection" | "saved";
-let listener: (path: string, e: BufferEvent) => void = () => {};
-export function onBufferEvent(f: (path: string, e: BufferEvent) => void) {
-  listener = f;
+/**
+ * What happened to a buffer: Recovery Drafts and the session (M2-06) and the
+ * language server sync (M3-02) follow these. `open`: a buffer was created for
+ * the path (also when replaced: a new generation); `close`: it was dropped.
+ */
+export type BufferEvent = "open" | "close" | "edit" | "selection" | "saved";
+const listeners = new Set<(path: string, e: BufferEvent) => void>();
+const listener = (path: string, e: BufferEvent) => {
+  for (const f of listeners) f(path, e);
+};
+/** Subscribes to buffer events; returns the unsubscribe function. */
+export function onBufferEvent(f: (path: string, e: BufferEvent) => void): () => void {
+  listeners.add(f);
+  return () => listeners.delete(f);
+}
+
+/** Per-buffer language server extension (M3-02): set while a client is connected. */
+const lspSlot = new Compartment();
+let lspExtension: ((path: string) => Extension) | null = null;
+const lspFor = (path: string): Extension => lspExtension?.(path) ?? [];
+
+/** Installs (or with null removes) the language server extension in every buffer. */
+export function setLspExtension(f: ((path: string) => Extension) | null) {
+  lspExtension = f;
+  for (const b of buffers.values()) {
+    const effects = lspSlot.reconfigure(lspFor(b.path));
+    if (shownView && shownView.state === b.state) shownView.dispatch({ effects });
+    else b.state = b.state.update({ effects }).state;
+  }
+}
+
+/** Every open buffer's path. */
+export function bufferPaths(): string[] {
+  return [...buffers.keys()];
 }
 
 /** The pane's view: changes to the buffer it shows go through it (listeners, scroll). */
@@ -86,6 +115,7 @@ export function createBuffer(snapshot: BufferSnapshot): Buffer {
     extensions: [
       extensions({ kind: kindOf(path), eol: snapshot.eol, dark: isDark(), readOnly: !!snapshot.readOnly, onUpdate }),
       labelExtension(path),
+      lspSlot.of([]),
     ],
   });
   const b: Buffer = {
@@ -99,6 +129,9 @@ export function createBuffer(snapshot: BufferSnapshot): Buffer {
   };
   buffers.set(path, b);
   useBuffers.getState().setDirty(path, false);
+  listener(path, "open");
+  // Attached after the buffer is known, so the plugin finds its document.
+  if (lspExtension) b.state = b.state.update({ effects: lspSlot.reconfigure(lspFor(path)) }).state;
   return b;
 }
 
@@ -197,13 +230,16 @@ export function replaceBuffer(snapshot: BufferSnapshot, from = buffers.get(snaps
 }
 
 export function deleteBuffer(path: string) {
-  buffers.delete(path);
+  if (!buffers.delete(path)) return;
   useBuffers.getState().setDirty(path, false);
+  listener(path, "close");
 }
 
 export function clearBuffers() {
-  for (const p of buffers.keys()) useBuffers.getState().setDirty(p, false);
+  const paths = [...buffers.keys()];
+  for (const p of paths) useBuffers.getState().setDirty(p, false);
   buffers.clear();
+  for (const p of paths) listener(p, "close");
 }
 
 export { publishStatus };
