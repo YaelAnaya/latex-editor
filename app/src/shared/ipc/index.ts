@@ -73,6 +73,10 @@ export const ipc = {
   lspStart: (projectId: string) => call("lsp_start", { projectId }),
   lspStop: (projectId: string) => call("lsp_stop", { projectId }),
   lspRestart: (projectId: string) => call("lsp_restart", { projectId }),
+  /** Messages from the language server bridge arrive on `onMessage` (JSON-RPC text). */
+  lspConnect: (projectId: string, onMessage: (message: string) => void) =>
+    call("lsp_connect", { projectId, onMessage: bridge.channel<string>(onMessage) }),
+  lspSend: (projectId: string, message: string) => call("lsp_send", { projectId, message }),
 };
 
 /** Event name of the Project watcher stream (contract `FS_CHANGED_EVENT`). */
@@ -118,6 +122,7 @@ export type { FileKind } from "./generated/FileKind";
 export type { FsChange } from "./generated/FsChange";
 export type { FsChanged } from "./generated/FsChanged";
 export type { LanguagePreference } from "./generated/LanguagePreference";
+export type { LspConnection } from "./generated/LspConnection";
 export type { LspStateKind } from "./generated/LspStateKind";
 export type { LspStatus } from "./generated/LspStatus";
 export type { ProjectSummary } from "./generated/ProjectSummary";

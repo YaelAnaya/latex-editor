@@ -1,2 +1,9 @@
 packages:
   - app
+
+# Dependency versions must be at least two weeks old (docs/VERSION_MATRIX.md):
+# @codemirror/lsp-client's ranges would otherwise resolve releases from 2026-11-26.
+overrides:
+  vscode-languageserver-protocol: 3.18.5
+  vscode-jsonrpc: 10.0.0
+  vscode-languageserver-types: 3.18.5

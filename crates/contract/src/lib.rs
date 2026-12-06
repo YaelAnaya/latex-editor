@@ -50,6 +50,8 @@ pub const COMMANDS: &[&str] = &[
     "lsp_start",
     "lsp_stop",
     "lsp_restart",
+    "lsp_connect",
+    "lsp_send",
 ];
 
 #[cfg(test)]

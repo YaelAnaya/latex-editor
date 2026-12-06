@@ -12,7 +12,7 @@ use crate::files::{
     DeletePreview, FileEntry, FileKind, FsChange, FsChangeKind, FsChanged, FsCreateInput,
     FsDeleteInput, FsPathInput, FsRenameInput, NewEntryKind,
 };
-use crate::lsp::{LspStateKind, LspStatus};
+use crate::lsp::{LspConnection, LspStateKind, LspStatus};
 use crate::session::{
     Activity, DraftAck, DraftDiscard, DraftPut, Position, RecoveryDraft, SessionLayout,
     SessionState, SessionTab,
@@ -164,6 +164,7 @@ fn round_trips_and_writes_fixtures() {
             payload: LspStatus { state: LspStateKind::Failed, reason: Some("lsp.missing".into()) },
         },
         "lspStatus": LspStatus { state: LspStateKind::Ready, reason: None },
+        "lspConnection": LspConnection { root_uri: "file:///Users/me/T%C3%A9sis/".into() },
         "createProjectInput": CreateProjectInput { title: "Mi tesis".into(), language: TemplateLanguage::Es, bibliography: true, git: false },
         "projectSetTrust": ProjectSetTrust { project_id: "4b0c4c1e-8f4e-4d38-9d43-1f7a1a2b3c4d".into(), change: TrustChange::EnableRestrictedShellEscape, confirmed: true },
     });

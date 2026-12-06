@@ -18,6 +18,14 @@ import { isSettings } from "./validate";
 
 export type Handlers = { [C in Command]: (args: Args<C>) => Result<C> | Promise<Result<C>> };
 
+/** Mock channels: `channel()` registers a handler under an id the "backend" can post to. */
+const channels = new Map<number, (message: unknown) => void>();
+let nextChannel = 0;
+export function postToChannel(ref: unknown, message: unknown) {
+  const id = (ref as { mockChannel?: number } | null)?.mockChannel;
+  if (id !== undefined) channels.get(id)?.(message);
+}
+
 const DEFAULT_SETTINGS: Settings = { theme: "system", language: "system", editorFontSize: 14 };
 const SETTINGS_KEY = "latex-editor.mock.settings";
 
@@ -126,6 +134,7 @@ export function defaultHandlers(): Handlers {
   ]);
   // Plays an external editor: externo.tex changes on disk right after it is first read.
   let externalEditDone = false;
+  let lspSink: unknown = null;
   const save = (input: SaveInput): SaveResult => {
     needOpen(input.projectId);
     checkPath(input.path);
@@ -312,6 +321,20 @@ export function defaultHandlers(): Handlers {
       needOpen(projectId);
       return { state: "starting" };
     },
+    // A minimal server: initialize is answered (incremental sync); other requests get null.
+    lsp_connect: ({ projectId, onMessage }) => {
+      needOpen(projectId);
+      lspSink = onMessage;
+      return { rootUri: "file:///Users/demo/Demo/" };
+    },
+    lsp_send: ({ projectId, message }) => {
+      needOpen(projectId);
+      const m = JSON.parse(message) as { id?: number; method?: string };
+      if (m.id === undefined || !m.method) return null;
+      const result = m.method === "initialize" ? { capabilities: { textDocumentSync: 2 } } : null;
+      queueMicrotask(() => postToChannel(lspSink, JSON.stringify({ jsonrpc: "2.0", id: m.id, result })));
+      return null;
+    },
     project_open_dialog: () => {
       const p: MockProject = {
         id: newId(),
@@ -448,6 +471,11 @@ export function createMockBridge(overrides: Partial<Handlers> = {}) {
     },
     emit(event, env) {
       for (const h of listeners.get(event) ?? []) h(env as EventEnvelope<unknown>);
+    },
+    channel(onMessage) {
+      const id = ++nextChannel;
+      channels.set(id, onMessage as (message: unknown) => void);
+      return { mockChannel: id };
     },
   };
   return bridge;
