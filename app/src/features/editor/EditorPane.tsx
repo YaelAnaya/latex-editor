@@ -8,6 +8,7 @@ import { cn } from "@/shared/lib/utils";
 import { Button } from "@/shared/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/shared/ui/dialog";
 import { useWorkspace } from "@/shared/workspace/workspaceStore";
+import { ConflictDialog } from "./ConflictDialog";
 import { nonceExtension, reconfigureTheme } from "./cm/setup";
 import { useEditor } from "./editorStore";
 import { getBuffer, isDark, labelExtension, publishStatus, setContentLabel } from "./registry";
@@ -20,7 +21,8 @@ export function EditorPane() {
   const t = useT();
   const errorText = useErrorText();
   const projectId = useWorkspace((s) => s.current?.project.id);
-  const { tabs, active, revision, error, activate, close, reset, convertToUtf8, clearError } = useEditor();
+  const { tabs, active, revision, error, notice, activate, close, reset, convertToUtf8, clearError, clearNotice } =
+    useEditor();
   const dirty = useBuffers((s) => s.dirty);
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
@@ -33,6 +35,18 @@ export function EditorPane() {
   useEffect(() => {
     reset();
   }, [projectId, reset]);
+
+  // Cmd/Ctrl+S saves the active file, Cmd/Ctrl+Shift+S saves all (wherever the focus is in the Workspace).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.altKey || e.key.toLowerCase() !== "s") return;
+      e.preventDefault();
+      const { save, saveAll } = useEditor.getState();
+      void (e.shiftKey ? saveAll() : save());
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   // One EditorView for the pane's lifetime (the label is localized once; tabs carry their own).
   // biome-ignore lint/correctness/useExhaustiveDependencies: recreating the view on language change would drop the active state.
@@ -133,6 +147,16 @@ export function EditorPane() {
           </Button>
         </p>
       )}
+      {notice && (
+        <p role="status" className="flex items-center gap-2 border-b bg-surface px-3 py-1.5 text-xs">
+          {notice.key === "editor.eolNormalized"
+            ? t(notice.key).replace("{file}", baseName(notice.file)).replace("{eol}", notice.eol)
+            : t(notice.key).replace("{count}", String(notice.count))}
+          <Button variant="link" size="sm" className="h-auto p-0 text-xs" onClick={clearNotice}>
+            {t("editor.dismiss")}
+          </Button>
+        </p>
+      )}
       {readOnly && active && (
         <p role="status" className="flex items-center gap-2 border-b bg-surface px-3 py-1.5 text-xs">
           {t("editor.nonUtf8").replace("{encoding}", activeBuffer?.snapshot.encoding ?? "")}
@@ -169,6 +193,15 @@ export function EditorPane() {
             >
               {t("editor.discard")}
             </Button>
+            <Button
+              onClick={async () => {
+                const path = confirmClose;
+                setConfirmClose(null);
+                if (path && (await useEditor.getState().save(path))) close(path);
+              }}
+            >
+              {t("editor.saveAndClose")}
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -194,6 +227,7 @@ export function EditorPane() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      <ConflictDialog />
     </section>
   );
 }

@@ -2,7 +2,7 @@
 import { EditorState, type Text } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { useBuffers } from "@/shared/buffers/buffersStore";
-import type { DocumentSnapshot } from "@/shared/ipc";
+import type { DocumentSnapshot, SaveInput, SaveResult } from "@/shared/ipc";
 import { extensions, kindOf } from "./cm/setup";
 import { useEditorStatus } from "./statusStore";
 
@@ -13,6 +13,9 @@ export interface Buffer {
   state: EditorState;
   baseDoc: Text;
   scrollTop: number;
+  /** DocumentVersion: a new generation per (re)created buffer, version bumps per edit. */
+  generation: string;
+  version: number;
 }
 
 const buffers = new Map<string, Buffer>();
@@ -54,7 +57,10 @@ export function createBuffer(snapshot: DocumentSnapshot): Buffer {
     const b = buffers.get(path);
     if (!b) return;
     b.state = u.state;
-    if (u.docChanged) useBuffers.getState().setDirty(path, isDirty(b));
+    if (u.docChanged) {
+      b.version += 1;
+      useBuffers.getState().setDirty(path, isDirty(b));
+    }
     if (u.docChanged || u.selectionSet) publishStatus(u.state, b.snapshot);
   });
   const state = EditorState.create({
@@ -64,10 +70,47 @@ export function createBuffer(snapshot: DocumentSnapshot): Buffer {
       labelExtension(path),
     ],
   });
-  const b: Buffer = { path, snapshot, state, baseDoc: state.doc, scrollTop: 0 };
+  const b: Buffer = {
+    path,
+    snapshot,
+    state,
+    baseDoc: state.doc,
+    scrollTop: 0,
+    generation: crypto.randomUUID(),
+    version: 0,
+  };
   buffers.set(path, b);
   useBuffers.getState().setDirty(path, false);
   return b;
+}
+
+/** What saving the buffer's current text sends (the base hash is the last disk state seen). */
+export function saveInput(
+  b: Buffer,
+  projectId: string,
+  expectedDiskHash: string | null = b.snapshot.diskHash,
+): SaveInput {
+  return {
+    projectId,
+    path: b.path,
+    text: b.state.doc.toString(),
+    expectedDiskHash,
+    buffer: { generation: b.generation, version: b.version },
+    eol: b.snapshot.eol,
+    bom: b.snapshot.bom,
+  };
+}
+
+/**
+ * Records a successful save of `saved` (the document that was sent): it becomes
+ * the dirty baseline, so edits typed while the save was in flight stay dirty.
+ */
+export function markSaved(path: string, saved: Text, result: SaveResult) {
+  const b = buffers.get(path);
+  if (!b || b.generation !== result.buffer.generation) return;
+  b.baseDoc = saved;
+  b.snapshot = { ...b.snapshot, diskHash: result.diskHash, eol: result.eol };
+  useBuffers.getState().setDirty(path, isDirty(b));
 }
 
 export function deleteBuffer(path: string) {

@@ -77,6 +77,34 @@ test("editor: open a file from the Explorer, type, switch tabs under the strict 
   expect(await cspViolations(page)).toEqual([]);
 });
 
+test("save: Cmd+S, external-edit conflict and Compare under the strict CSP", async ({ page }) => {
+  await openDemo(page);
+  await page.getByRole("treeitem", { name: /^main\.tex/ }).click();
+  const main = page.getByRole("textbox", { name: "Editor: main.tex" });
+  await main.click();
+  await page.keyboard.type("% guardado ");
+  const dirtyMark = page.getByRole("tab", { name: /main\.tex/ }).getByRole("img", { name: "unsaved changes" });
+  await expect(dirtyMark).toBeVisible();
+  await page.keyboard.press("ControlOrMeta+s");
+  await expect(dirtyMark).toHaveCount(0);
+  // The mock changes externo.tex on disk right after it is read.
+  await page.getByRole("treeitem", { name: /^externo\.tex/ }).click();
+  await page.getByRole("textbox", { name: "Editor: externo.tex" }).click();
+  await page.keyboard.type("Mío. ");
+  await page.keyboard.press("ControlOrMeta+s");
+  const dialog = page.getByRole("dialog", { name: "File changed on disk" });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("button", { name: "Compare" }).click();
+  await expect(dialog.getByRole("textbox", { name: "On disk" })).toContainText("Versión editada fuera");
+  await expect(dialog.getByRole("textbox", { name: "Your copy" })).toContainText("Mío.");
+  await dialog.getByRole("button", { name: "Keep my copy" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(
+    page.getByRole("tab", { name: /externo\.tex/ }).getByRole("img", { name: "unsaved changes" }),
+  ).toHaveCount(0);
+  expect(await cspViolations(page)).toEqual([]);
+});
+
 test("workspace: keyboard resizing, panel toggles and tooltips", async ({ page }) => {
   await openDemo(page);
   await expect(page.getByRole("toolbar", { name: "Workspace toolbar" })).toBeVisible();

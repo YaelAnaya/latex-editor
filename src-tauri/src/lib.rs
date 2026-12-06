@@ -270,7 +270,9 @@ pub fn run() {
             files_cmds::fs_delete,
             files_cmds::fs_reveal,
             files_cmds::fs_read_text,
-            files_cmds::fs_convert_utf8
+            files_cmds::fs_convert_utf8,
+            files_cmds::fs_save,
+            files_cmds::fs_save_all
         ])
         .run(tauri::generate_context!())
         .expect("error while running the application");

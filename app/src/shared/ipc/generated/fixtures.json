@@ -43,7 +43,9 @@
     "fs_delete",
     "fs_reveal",
     "fs_read_text",
-    "fs_convert_utf8"
+    "fs_convert_utf8",
+    "fs_save",
+    "fs_save_all"
   ],
   "createProjectInput": {
     "bibliography": true,
@@ -111,6 +113,29 @@
     "confirmed": true,
     "projectId": "4b0c4c1e-8f4e-4d38-9d43-1f7a1a2b3c4d"
   },
+  "saveOutcomes": [
+    {
+      "path": "main.tex",
+      "result": {
+        "buffer": {
+          "generation": "g1",
+          "version": 3
+        },
+        "diskHash": "efefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefef",
+        "eol": "CRLF",
+        "eolNormalized": true,
+        "path": "main.tex"
+      }
+    },
+    {
+      "error": {
+        "code": "CONFLICT",
+        "messageKey": "error.fileChanged",
+        "retryable": false
+      },
+      "path": "intro.tex"
+    }
+  ],
   "settings": {
     "editorFontSize": 16,
     "language": "es",

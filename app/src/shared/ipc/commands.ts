@@ -13,6 +13,9 @@ import type { FsPathInput } from "./generated/FsPathInput";
 import type { FsRenameInput } from "./generated/FsRenameInput";
 import type { ProjectSetTrust } from "./generated/ProjectSetTrust";
 import type { ProjectSummary } from "./generated/ProjectSummary";
+import type { SaveInput } from "./generated/SaveInput";
+import type { SaveOutcome } from "./generated/SaveOutcome";
+import type { SaveResult } from "./generated/SaveResult";
 import type { SetMainDocumentInput } from "./generated/SetMainDocumentInput";
 import type { Settings } from "./generated/Settings";
 import type { SettingsPatch } from "./generated/SettingsPatch";
@@ -46,6 +49,8 @@ export interface CommandMap {
   fs_reveal: { args: { input: FsPathInput }; result: null };
   fs_read_text: { args: { input: FsPathInput }; result: DocumentSnapshot };
   fs_convert_utf8: { args: { input: ConvertUtf8Input }; result: DocumentSnapshot };
+  fs_save: { args: { input: SaveInput }; result: SaveResult };
+  fs_save_all: { args: { inputs: SaveInput[] }; result: SaveOutcome[] };
 }
 
 export type Command = keyof CommandMap;
@@ -77,4 +82,6 @@ export const COMMANDS = {
   fs_reveal: true,
   fs_read_text: true,
   fs_convert_utf8: true,
+  fs_save: true,
+  fs_save_all: true,
 } satisfies Record<Command, true>;

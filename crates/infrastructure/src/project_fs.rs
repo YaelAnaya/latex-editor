@@ -156,14 +156,30 @@ impl ProjectFs {
 
     /// Atomic replace: temp file in the same directory handle, fsync, rename.
     pub fn write_atomic(&self, rel: &str, bytes: &[u8]) -> Result<(), FsError> {
+        self.write_atomic_guarded(rel, bytes, || Ok(()))
+    }
+
+    /// Like [`Self::write_atomic`], keeping the replaced file's permissions;
+    /// `guard` runs after the temp file is durable and right before the rename,
+    /// so a compare-and-swap check leaves the smallest window (FR-12).
+    pub fn write_atomic_guarded(
+        &self,
+        rel: &str,
+        bytes: &[u8],
+        guard: impl FnOnce() -> Result<(), FsError>,
+    ) -> Result<(), FsError> {
         let comps = validate(rel).map_err(FsError::Path)?;
         self.check_dirs(&comps)?;
         let parent = self.parent_dir(&comps)?;
         let name = comps[comps.len() - 1];
-        if let Ok(m) = parent.symlink_metadata(name)
-            && m.file_type().is_symlink()
-        {
-            return Err(FsError::Symlink);
+        let existing = parent.symlink_metadata(name).ok();
+        if let Some(m) = &existing {
+            if m.file_type().is_symlink() {
+                return Err(FsError::Symlink);
+            }
+            if !m.is_file() {
+                return Err(FsError::NotAFile);
+            }
         }
         let tmp = format!(
             ".{name}.tmp-{}-{}",
@@ -173,11 +189,18 @@ impl ProjectFs {
         let mut opts = OpenOptions::new();
         opts.write(true).create_new(true).follow(FollowSymlinks::No);
         let mut f = parent.open_with(&tmp, &opts).map_err(io)?;
-        let r = f.write_all(bytes).and_then(|_| f.sync_all());
+        let r = existing
+            .map_or(Ok(()), |m| f.set_permissions(m.permissions()))
+            .and_then(|_| f.write_all(bytes))
+            .and_then(|_| f.sync_all());
         drop(f);
         if let Err(e) = r {
             let _ = parent.remove_file(&tmp);
             return Err(io(e));
+        }
+        if let Err(e) = guard() {
+            let _ = parent.remove_file(&tmp);
+            return Err(e);
         }
         parent.rename(&tmp, &parent, name).map_err(|e| {
             let _ = parent.remove_file(&tmp);

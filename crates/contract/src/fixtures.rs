@@ -2,7 +2,10 @@
 //! parse the same JSON with the frontend validators. Written next to the generated types.
 
 use crate::COMMANDS;
-use crate::documents::{ConvertUtf8Input, DocumentSnapshot, Eol, ReadOnlyReason};
+use crate::documents::{
+    ConvertUtf8Input, DocumentSnapshot, DocumentVersion, Eol, ReadOnlyReason, SaveInput,
+    SaveOutcome, SaveResult,
+};
 use crate::error::{AppError, DetailValue, ErrorCode};
 use crate::event::{EventEnvelope, LogChunk, LogStream};
 use crate::files::{
@@ -113,6 +116,10 @@ fn round_trips_and_writes_fixtures() {
             DocumentSnapshot { path: "main.tex".into(), text: "\\documentclass{article}\r\n".into(), disk_hash: "ab".repeat(32), eol: Eol::Crlf, bom: true, encoding: "UTF-8".into(), read_only: None },
             DocumentSnapshot { path: "old.tex".into(), text: "Canción\n".into(), disk_hash: "cd".repeat(32), eol: Eol::Lf, bom: false, encoding: "windows-1252".into(), read_only: Some(ReadOnlyReason::NonUtf8) },
         ],
+        "saveOutcomes": [
+            SaveOutcome { path: "main.tex".into(), result: Some(SaveResult { path: "main.tex".into(), disk_hash: "ef".repeat(32), buffer: DocumentVersion { generation: "g1".into(), version: 3 }, eol: Eol::Crlf, eol_normalized: true }), error: None },
+            SaveOutcome { path: "intro.tex".into(), result: None, error: Some(AppError::new(ErrorCode::Conflict, "error.fileChanged")) },
+        ],
         "createProjectInput": CreateProjectInput { title: "Mi tesis".into(), language: TemplateLanguage::Es, bibliography: true, git: false },
         "projectSetTrust": ProjectSetTrust { project_id: "4b0c4c1e-8f4e-4d38-9d43-1f7a1a2b3c4d".into(), change: TrustChange::EnableRestrictedShellEscape, confirmed: true },
     });
@@ -191,6 +198,19 @@ fn command_inputs_have_no_process_fields() {
             project_id: "p".into(),
             path: "a".into(),
             expected_disk_hash: "h".into(),
+        })
+        .unwrap(),
+        serde_json::to_value(SaveInput {
+            project_id: "p".into(),
+            path: "a".into(),
+            text: "t".into(),
+            expected_disk_hash: None,
+            buffer: DocumentVersion {
+                generation: "g".into(),
+                version: 1,
+            },
+            eol: Eol::Lf,
+            bom: false,
         })
         .unwrap(),
     ];

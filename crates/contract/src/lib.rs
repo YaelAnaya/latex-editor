@@ -37,6 +37,8 @@ pub const COMMANDS: &[&str] = &[
     "fs_reveal",
     "fs_read_text",
     "fs_convert_utf8",
+    "fs_save",
+    "fs_save_all",
 ];
 
 #[cfg(test)]
