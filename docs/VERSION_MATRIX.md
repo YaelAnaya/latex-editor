@@ -2,6 +2,8 @@
 
 Pinned versions validated by the M0 spikes (#2–#6) and used by the product from M1-01 (#14). Change a pin only with a reason in the PR. Windows and Linux columns are filled by #12.
 
+**Release age:** every dependency version must be at least two weeks old when it is added or upgraded. pnpm enforces it (`minimumReleaseAge: 20160` in `pnpm-workspace.yaml`, transitive packages included; `pnpm install` rejects a lockfile that breaks it). The versions locked at the bootstrap before the policy (2026-12-04) are listed in `minimumReleaseAgeExclude` at their exact versions until they reach two weeks (2026-12-18). Cargo has no equivalent: check `crates.io` dates by hand in review (`tauri` 2.13.0, `tauri-build` 2.8.0 and `tauri-plugin-dialog` 2.9.0 were also locked under two weeks old and age past it by 2026-12-14).
+
 ## Toolchain
 
 | Component | Version | Validated in | macOS 27 arm64 | Windows | Linux |
@@ -35,7 +37,7 @@ Pinned versions validated by the M0 spikes (#2–#6) and used by the product fro
 | tauri-plugin-single-instance | 2.5.x | M0-05 | must be the first plugin |
 | cap-std / cap-fs-ext | 4.0.3 | M0-05 | ProjectFs |
 | lopdf | 0.48 | M0-04 | MediaBox/CropBox/Rotate |
-| vscode-languageserver-protocol / vscode-jsonrpc / -types | 3.18.5 / 10.0.0 / 3.18.5 | M3-02 | Type-only dependencies of lsp-client, pinned with pnpm `overrides`: the ranges resolved 2026-11-26 releases (under two weeks) |
+| vscode-languageserver-protocol / vscode-jsonrpc / -types | 3.18.5 / 10.0.0 / 3.18.5 | M3-02 | Type-only dependencies of lsp-client; held to two-week-old releases by the pnpm policy below |
 | url | 2.5.9 | M3-01 | `file:` URIs for the LSP bridge (already in the tree through Tauri) |
 | notify | 8.2.2 | M2-05 | Project watcher (FSEvents on macOS, inotify on Linux, ReadDirectoryChangesW on Windows); 9.0.0 skipped: two weeks old and a new major |
 | tokio | 1.x | M0-02, M0-03 | process supervision |

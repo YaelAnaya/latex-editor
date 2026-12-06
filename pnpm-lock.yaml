@@ -162,11 +162,6 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
-overrides:
-  vscode-languageserver-protocol: 3.18.5
-  vscode-jsonrpc: 10.0.0
-  vscode-languageserver-types: 3.18.5
-
 importers:
 
   .:
