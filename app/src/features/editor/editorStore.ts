@@ -46,6 +46,16 @@ export type Notice =
   | { key: "editor.recovered"; count: number };
 
 const inFlight = new Set<string>();
+/** Saves in flight per path, resolving to whether that path was written (awaited by the Build guard). */
+const flights = new Map<string, Promise<boolean>>();
+const track = (path: string, p: Promise<boolean>) => {
+  flights.set(path, p);
+  void p.finally(() => flights.get(path) === p && flights.delete(path));
+};
+/** Set while a silent save-all (the Build guard's) applies its results. */
+let silencing = false;
+/** A "saved" buffer event comes from the Build guard's own save-all (M4-01): it must not request an automatic Build. */
+export const isSilentSave = () => silencing;
 /** Watcher checks that arrived while the path was being saved: re-run once the save settles. */
 const pendingChecks = new Set<string>();
 /** One disk check at a time per path. */
@@ -74,6 +84,13 @@ interface EditorStore {
   save(path?: string): Promise<boolean>;
   /** Saves every dirty, editable buffer; true only if all were written (a build needs that). */
   saveAll(): Promise<boolean>;
+  /**
+   * `saveAll` reporting which files weren't written (failed or conflicting): the
+   * Build guard names them (M4-01). Saves already in flight are awaited first and
+   * count as failed if they fail. `quiet` skips the generic "couldn't be saved"
+   * notice; `silent` marks its "saved" events as the guard's own (see `isSilentSave`).
+   */
+  saveAllDetailed(opts?: { quiet?: boolean; silent?: boolean }): Promise<{ ok: boolean; failed: string[] }>;
   /** Conflict resolution: replace the buffer with the disk version (undo history restarts). */
   reload(path: string): Promise<void>;
   /** Conflict resolution: write my copy over the disk version the user was shown. */
@@ -180,37 +197,64 @@ export const useEditor = create<EditorStore>((set, get) => ({
     return saveBuffer(b, projectId, b.snapshot.diskHash);
   },
   async saveAll() {
+    return (await get().saveAllDetailed()).ok;
+  },
+  async saveAllDetailed({ quiet = false, silent = false } = {}) {
     const projectId = projectIdNow();
-    if (!projectId) return false;
+    if (!projectId) return { ok: false, failed: [] };
+    // Saves already in flight decide first: one that fails blocks, and isn't retried here.
+    const failed: string[] = [];
+    const waiting = [...flights].filter(([p]) => get().tabs.includes(p));
+    for (const [path, ok] of await Promise.all(waiting.map(async ([p, f]) => [p, await f.catch(() => false)] as const)))
+      if (!ok) failed.push(path);
     const dirty = useBuffers.getState().dirty;
     const targets = get()
       .tabs.map((p) => getBuffer(p))
-      .filter((b): b is Buffer => !!b && dirty.has(b.path) && !b.snapshot.readOnly && !inFlight.has(b.path));
-    if (targets.length === 0) return true;
-    const docs = new Map(targets.map((b) => [b.path, b.state.doc]));
-    const inputs = targets.map((b) => saveInput(b, projectId));
-    for (const b of targets) inFlight.add(b.path);
-    try {
-      const outcomes = await ipc.fsSaveAll(inputs);
-      let failed = 0;
-      for (const o of outcomes) {
-        const doc = docs.get(o.path);
-        if (o.result && doc) {
-          applySaved(o.path, doc, o.result);
-        } else if (o.error) {
-          failed += 1;
-          if (o.error.code === "CONFLICT") await raiseConflict(projectId, o.path);
-          else set({ error: o.error });
+      .filter(
+        (b): b is Buffer =>
+          !!b && dirty.has(b.path) && !b.snapshot.readOnly && !inFlight.has(b.path) && !failed.includes(b.path),
+      );
+    if (targets.length > 0) {
+      const docs = new Map(targets.map((b) => [b.path, b.state.doc]));
+      const inputs = targets.map((b) => saveInput(b, projectId));
+      for (const b of targets) inFlight.add(b.path);
+      const batch = (async () => {
+        try {
+          const outcomes = await ipc.fsSaveAll(inputs);
+          const notWritten = new Set(targets.map((b) => b.path));
+          for (const o of outcomes) {
+            const doc = docs.get(o.path);
+            if (o.result && doc) {
+              silencing = silent;
+              try {
+                applySaved(o.path, doc, o.result);
+              } finally {
+                silencing = false;
+              }
+              notWritten.delete(o.path);
+            } else if (o.error) {
+              if (o.error.code === "CONFLICT") await raiseConflict(projectId, o.path);
+              else set({ error: o.error });
+            }
+          }
+          return notWritten;
+        } catch (e) {
+          set({ error: asAppError(e) });
+          return new Set(targets.map((b) => b.path));
+        } finally {
+          for (const b of targets) settle(b.path);
         }
-      }
-      if (failed > 0) set({ notice: { key: "editor.saveAllFailed", count: failed } });
-      return failed === 0;
-    } catch (e) {
-      set({ error: asAppError(e) });
-      return false;
-    } finally {
-      for (const b of targets) settle(b.path);
+      })();
+      for (const b of targets)
+        track(
+          b.path,
+          batch.then((n) => !n.has(b.path)),
+        );
+      const notWritten = await batch;
+      for (const b of targets) if (notWritten.has(b.path)) failed.push(b.path);
     }
+    if (failed.length > 0 && !quiet) set({ notice: { key: "editor.saveAllFailed", count: failed.length } });
+    return { ok: failed.length === 0, failed };
   },
   async reload(path) {
     const projectId = projectIdNow();
@@ -328,6 +372,7 @@ export const useEditor = create<EditorStore>((set, get) => ({
   reset() {
     clearBuffers();
     inFlight.clear();
+    flights.clear();
     pendingChecks.clear();
     checking.clear();
     set({ tabs: [], active: null, loading: null, error: null, notice: null, conflicts: [] });
@@ -354,7 +399,13 @@ async function raiseConflict(projectId: string, path: string) {
   }
 }
 
-async function saveBuffer(b: Buffer, projectId: string, expectedDiskHash: string | null): Promise<boolean> {
+function saveBuffer(b: Buffer, projectId: string, expectedDiskHash: string | null): Promise<boolean> {
+  const p = saveBufferNow(b, projectId, expectedDiskHash);
+  track(b.path, p);
+  return p;
+}
+
+async function saveBufferNow(b: Buffer, projectId: string, expectedDiskHash: string | null): Promise<boolean> {
   const doc = b.state.doc;
   inFlight.add(b.path);
   try {

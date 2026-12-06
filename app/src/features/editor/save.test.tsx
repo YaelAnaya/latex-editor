@@ -58,7 +58,9 @@ describe("Saving (M2-04)", () => {
   it("keeps edits typed while a save is in flight as unsaved", async () => {
     let release: (r: SaveResult) => void = () => {};
     const base = defaultHandlers();
+    // Editing only: an automatic Build would save-all the later edit (M4-01).
     await renderWorkspace({
+      trust: false,
       handlers: {
         ...base,
         fs_save: (args) => {

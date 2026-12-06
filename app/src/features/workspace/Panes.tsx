@@ -1,3 +1,4 @@
+import { BuildStatusItem, EngineItem } from "@/features/build/BuildControls";
 import { ProblemsCount, ProblemsPanel } from "@/features/diagnostics/ProblemsPanel";
 import { useEditorStatus } from "@/features/editor/statusStore";
 import { Explorer } from "@/features/explorer/Explorer";
@@ -95,11 +96,11 @@ export function StatusBar() {
     <footer className="flex h-6 shrink-0 items-center gap-4 border-t bg-surface px-3 text-xs text-muted-foreground">
       <span>{t("status.git")}</span>
       <LspItem />
-      <span>{t("status.engine")}</span>
+      <EngineItem />
       {position && <span>{position}</span>}
       {st.encoding && <span>{st.readOnly ? `${st.encoding} · ${t("status.readOnly")}` : st.encoding}</span>}
       {st.eol && <span>{st.eol}</span>}
-      <span aria-live="polite">{t("status.build")}</span>
+      <BuildStatusItem />
     </footer>
   );
 }

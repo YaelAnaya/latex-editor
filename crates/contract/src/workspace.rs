@@ -1,3 +1,4 @@
+use crate::build::ProjectSettings;
 use crate::trust::Capabilities;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -28,6 +29,8 @@ pub struct WorkspaceState {
     /// First open of this folder: ask whether to trust it.
     pub trust_prompt: bool,
     pub capabilities: Capabilities,
+    /// Build settings (M4-01).
+    pub settings: ProjectSettings,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]

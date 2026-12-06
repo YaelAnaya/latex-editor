@@ -186,7 +186,7 @@ pub(crate) fn stop(app: &AppHandle) {
 }
 
 /// The open Workspace's id, its generation and root; any other projectId is refused.
-fn open_workspace(
+pub(crate) fn open_workspace(
     state: &AppState,
     project_id: &str,
 ) -> Result<(ProjectId, u32, PathBuf, bool), AppError> {

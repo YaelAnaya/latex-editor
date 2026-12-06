@@ -1,6 +1,6 @@
-import { ChevronDown, PanelBottom, PanelLeft, PanelRight, Play, Settings, Sigma } from "lucide-react";
-import { useId } from "react";
+import { ChevronDown, PanelBottom, PanelLeft, PanelRight, Settings, Sigma } from "lucide-react";
 import { useNavigate } from "react-router";
+import { BuildControls } from "@/features/build/BuildControls";
 import { useEditor } from "@/features/editor/editorStore";
 import { useT } from "@/shared/i18n/i18n";
 import { useOpenSettings } from "@/shared/settings/navigation";
@@ -15,9 +15,7 @@ import {
   DropdownMenuTrigger,
 } from "@/shared/ui/dropdown-menu";
 import { IconButton } from "@/shared/ui/icon-button";
-import { Label } from "@/shared/ui/label";
 import { Separator } from "@/shared/ui/separator";
-import { Switch } from "@/shared/ui/switch";
 import { useWorkspace } from "@/shared/workspace/workspaceStore";
 import { closeProject } from "./closeFlow";
 import { useWorkspaceUi } from "./workspaceStore";
@@ -73,6 +71,7 @@ function MainDocumentSelect() {
   }
   return (
     <Choice
+      id="main-document-select"
       label={t("workspace.mainDocument")}
       value={current?.mainDocument ?? null}
       placeholder={t("workspace.mainDocument")}
@@ -87,21 +86,13 @@ export function Toolbar({ compact }: { compact: boolean }) {
   const t = useT();
   const openSettings = useOpenSettings();
   const ui = useWorkspaceUi();
-  const autoId = useId();
   return (
     <header className="flex h-12 shrink-0 items-center gap-2 border-b bg-surface px-2">
       <div role="toolbar" aria-label={t("workspace.toolbar")} className="flex min-w-0 flex-1 items-center gap-1">
         <ProjectMenu />
         <MainDocumentSelect />
         <Separator orientation="vertical" className="mx-1 !h-5" />
-        <Button size="sm" disabled title={t("common.comingSoon")}>
-          <Play className="size-4" aria-hidden />
-          {t("workspace.build")}
-        </Button>
-        <div className="ml-1 flex items-center gap-2 text-xs text-muted-foreground">
-          <Switch id={autoId} disabled aria-label={t("workspace.auto")} />
-          {!compact && <Label htmlFor={autoId}>{t("workspace.auto")}</Label>}
-        </div>
+        <BuildControls compact={compact} />
         <span className="flex-1" />
         <IconButton label={t("workspace.insert")} disabled>
           <Sigma className="size-4" aria-hidden />

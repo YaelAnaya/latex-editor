@@ -1,7 +1,60 @@
-//! Build bookkeeping needed at startup (BACKEND_SCHEMA §6).
+//! Build history (`build` table) and the bookkeeping needed at startup (BACKEND_SCHEMA §6).
 
 use super::{Database, db_err};
 use application::error::AppErrorKind;
+use application::ports::{BuildRecord, BuildRepository};
+use domain::build::Status;
+use std::sync::Arc;
+
+pub struct SqliteBuilds {
+    db: Arc<Database>,
+}
+
+impl SqliteBuilds {
+    pub fn new(db: Arc<Database>) -> Self {
+        Self { db }
+    }
+}
+
+impl BuildRepository for SqliteBuilds {
+    fn insert(&self, r: &BuildRecord) -> Result<(), AppErrorKind> {
+        self.db.write(|c| {
+            c.execute(
+                "INSERT INTO build (id, project_id, root_tex, engine, trigger, status, started_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                rusqlite::params![
+                    r.id,
+                    r.project_id.as_str(),
+                    r.root_tex,
+                    r.engine.as_str(),
+                    r.trigger.as_str(),
+                    r.status.as_str(),
+                    r.started_at
+                ],
+            )
+            .map(|_| ())
+            .map_err(db_err("insert build"))
+        })
+    }
+
+    fn update(
+        &self,
+        build_id: &str,
+        status: Status,
+        finished_at: Option<&str>,
+        error_code: Option<&str>,
+    ) -> Result<(), AppErrorKind> {
+        self.db.write(|c| {
+            // A terminal row is final: a late report never rewrites it.
+            c.execute(
+                "UPDATE build SET status = ?2, finished_at = COALESCE(?3, finished_at), error_code = COALESCE(?4, error_code)
+                 WHERE id = ?1 AND status IN ('preparing', 'running', 'validating')",
+                rusqlite::params![build_id, status.as_str(), finished_at, error_code],
+            )
+            .map(|_| ())
+            .map_err(db_err("update build"))
+        })
+    }
+}
 
 /// Builds left preparing/running/validating by a crash or kill become `interrupted`.
 pub fn mark_interrupted(db: &Database, now: &str) -> Result<usize, AppErrorKind> {
@@ -28,6 +81,63 @@ pub fn last_good_build_ids(db: &Database, project_id: &str) -> Result<Vec<String
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::db::projects::{SqliteProjects, tests_support};
+    use application::ports::ProjectRepository;
+    use domain::build::Trigger;
+    use domain::magic::Engine;
+
+    fn row(db: &Database, id: &str) -> (String, Option<String>, Option<String>) {
+        db.read(|c| {
+            Ok(c.query_row(
+                "SELECT status, finished_at, error_code FROM build WHERE id = ?1",
+                [id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .unwrap())
+        })
+        .unwrap()
+    }
+
+    #[test]
+    fn rows_follow_the_durable_statuses() {
+        let (_tmp, db) = crate::db::test_util::db();
+        let db = Arc::new(db);
+        let p = tests_support::project();
+        SqliteProjects::new(db.clone()).upsert(&p).unwrap();
+        let repo = SqliteBuilds::new(db.clone());
+        repo.insert(&BuildRecord {
+            id: "b1".into(),
+            project_id: p.id.clone(),
+            root_tex: "main.tex".into(),
+            engine: Engine::Xelatex,
+            trigger: Trigger::Auto,
+            status: Status::Preparing,
+            started_at: "2026-12-06T10:00:00Z".into(),
+        })
+        .unwrap();
+        assert_eq!(row(&db, "b1"), ("preparing".into(), None, None));
+        repo.update("b1", Status::Running, None, None).unwrap();
+        repo.update("b1", Status::Validating, None, None).unwrap();
+        assert_eq!(row(&db, "b1").0, "validating");
+        repo.update(
+            "b1",
+            Status::Failed,
+            Some("2026-12-06T10:00:05Z"),
+            Some("TIMEOUT"),
+        )
+        .unwrap();
+        assert_eq!(
+            row(&db, "b1"),
+            (
+                "failed".into(),
+                Some("2026-12-06T10:00:05Z".into()),
+                Some("TIMEOUT".into())
+            )
+        );
+        repo.update("b1", Status::Succeeded, Some("later"), None)
+            .unwrap();
+        assert_eq!(row(&db, "b1").0, "failed", "terminal rows are final");
+    }
 
     #[test]
     fn interrupted_builds_and_last_good() {

@@ -2,7 +2,9 @@
 
 use crate::folder_lock::{FolderLock, LockError};
 use crate::project_fs::{Kind, ProjectFs, folder_key};
-use application::ports::{FolderError, FolderLocks, IdGenerator, LockHeld, ProjectFolders};
+use application::ports::{
+    FolderError, FolderLocks, IdGenerator, LockHeld, ProjectFolders, SourceReader,
+};
 use std::path::{Path, PathBuf};
 
 /// Files that don't make a folder "non-empty" for Create Project.
@@ -78,6 +80,19 @@ impl ProjectFolders for DiskFolders {
     }
 }
 
+/// Magic comments live in the first 20 lines; 64 KiB is plenty.
+const HEAD_BYTES: u64 = 64 * 1024;
+
+impl SourceReader for DiskFolders {
+    fn head(&self, path: &Path, rel: &str) -> Option<String> {
+        let bytes = fs(path).ok()?.read(rel, HEAD_BYTES).ok()?;
+        let bytes = bytes
+            .strip_prefix(domain::document::UTF8_BOM)
+            .unwrap_or(&bytes);
+        Some(String::from_utf8_lossy(bytes).into_owned())
+    }
+}
+
 pub struct DiskLocks(pub PathBuf);
 
 impl FolderLocks for DiskLocks {
@@ -99,5 +114,30 @@ pub struct UuidV4;
 impl IdGenerator for UuidV4 {
     fn new_id(&self) -> String {
         uuid::Uuid::new_v4().to_string()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn source_head_goes_through_the_path_policy() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::create_dir(tmp.path().join("ch")).unwrap();
+        std::fs::write(
+            tmp.path().join("ch/a.tex"),
+            b"\xEF\xBB\xBF% !TEX root = ../main.tex\n",
+        )
+        .unwrap();
+        let head = DiskFolders.head(tmp.path(), "ch/a.tex").unwrap();
+        assert_eq!(head, "% !TEX root = ../main.tex\n", "BOM stripped");
+        assert_eq!(
+            domain::magic::root_of("ch/a.tex", &head),
+            Some(Ok("main.tex".into()))
+        );
+        assert_eq!(DiskFolders.head(tmp.path(), "../outside.tex"), None);
+        assert_eq!(DiskFolders.head(tmp.path(), "missing.tex"), None);
+        assert_eq!(DiskFolders.head(tmp.path(), "ch"), None, "not a file");
     }
 }

@@ -1,0 +1,78 @@
+import { expect, type Page, test } from "@playwright/test";
+
+// M4-01 against the mock backend: save-all guard → build, Cancel while busy,
+// the Ctrl/Cmd+Enter shortcut and the blocked case. Real compilation is M4-03.
+
+async function trackCsp(page: Page) {
+  await page.addInitScript(() => {
+    (window as unknown as { __csp: string[] }).__csp = [];
+    addEventListener("securitypolicyviolation", (e) => {
+      (window as unknown as { __csp: string[] }).__csp.push(`${e.violatedDirective} ${e.blockedURI}`);
+    });
+  });
+}
+const cspViolations = (page: Page) => page.evaluate(() => (window as unknown as { __csp: string[] }).__csp);
+
+async function openTrusted(page: Page) {
+  await page.getByRole("button", { name: "Open folder" }).click();
+  await page.getByRole("button", { name: "Trust and enable tools" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+}
+
+const status = (page: Page) => page.getByRole("contentinfo").getByText(/^Build: /);
+
+test.beforeEach(async ({ page }) => {
+  await trackCsp(page);
+  await page.goto("/");
+});
+
+test("build: Ctrl/Cmd+Enter saves all, builds without inserting a line, Cancel while busy", async ({ page }) => {
+  await openTrusted(page);
+  await expect(status(page)).toHaveText("Build: idle");
+  await expect(page.getByRole("contentinfo")).toContainText("pdfLaTeX");
+  await page.getByRole("treeitem", { name: /^main\.tex/ }).click();
+  const editor = page.getByRole("textbox", { name: "Editor: main.tex" });
+  await editor.click();
+  await page.keyboard.press("ControlOrMeta+Home");
+  await page.keyboard.type("% compilado");
+  const lines = await editor.locator(".cm-line").count();
+  const dirtyMark = page.getByRole("tab", { name: /main\.tex/ }).getByRole("img", { name: "unsaved changes" });
+  await expect(dirtyMark).toBeVisible();
+  await page.keyboard.press("ControlOrMeta+Enter");
+  // Saved first, and the shortcut never reached CodeMirror's Mod-Enter (insert blank line).
+  await expect(dirtyMark).toHaveCount(0);
+  await expect(editor.locator(".cm-line")).toHaveCount(lines);
+  await expect(editor.locator(".cm-line").first()).toHaveText("% compilado\\documentclass{article}");
+  await expect(status(page)).toHaveText(/Build: (preparing…|running…)/);
+  await page.getByRole("button", { name: "Cancel build" }).click();
+  await expect(status(page)).toHaveText("Build: canceled");
+  await expect(page.getByRole("button", { name: "Cancel build" })).toHaveCount(0);
+  // A second request during a Build queues.
+  await page.getByRole("button", { name: "Build", exact: true }).click();
+  await expect(status(page)).toHaveText("Build: running…");
+  await page.getByRole("button", { name: "Build", exact: true }).click();
+  await expect(page.getByText("Build queued")).toBeVisible();
+  await expect(page.getByText("Build queued")).toHaveCount(0, { timeout: 5000 });
+  await expect(status(page)).toHaveText("Build: succeeded", { timeout: 5000 });
+  expect(await cspViolations(page)).toEqual([]);
+});
+
+test("build: a file that can't be saved blocks the build and is named", async ({ page }) => {
+  await openTrusted(page);
+  // The mock changes externo.tex on disk right after it is read: saving it conflicts.
+  await page.getByRole("treeitem", { name: /^externo\.tex/ }).click();
+  await page.getByRole("textbox", { name: "Editor: externo.tex" }).click();
+  await page.keyboard.type("Mío. ");
+  await page.getByRole("button", { name: "Build", exact: true }).click();
+  await expect(page.getByText("The build didn't start: these files couldn't be saved: externo.tex.")).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "File changed on disk" })).toBeVisible();
+  await expect(status(page)).toHaveText("Build: idle");
+  expect(await cspViolations(page)).toEqual([]);
+});
+
+test("build: without Trust the controls are disabled", async ({ page }) => {
+  await page.getByRole("button", { name: "Open folder" }).click();
+  await page.getByRole("button", { name: "Open for editing only" }).click();
+  await expect(page.getByRole("button", { name: "Build", exact: true })).toBeDisabled();
+  await expect(page.getByRole("switch", { name: "Auto build" })).toBeDisabled();
+});

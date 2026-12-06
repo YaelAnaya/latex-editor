@@ -4,6 +4,14 @@ import type { WorkspaceState } from "@/shared/ipc";
 import { useWorkspace } from "@/shared/workspace/workspaceStore";
 import { renderWorkspace } from "@/test-utils";
 
+const settings = {
+  engine: "pdflatex",
+  autoBuild: true,
+  autoSave: false,
+  debounceMs: 800,
+  timeoutSeconds: 120,
+} as const;
+
 describe("Main Document (TRD §3)", () => {
   it("several candidates: a notice asks to choose, the selector sets it", async () => {
     await renderWorkspace({
@@ -22,6 +30,7 @@ describe("Main Document (TRD §3)", () => {
           candidates: ["slides.tex", "thesis.tex"],
           trustPrompt: false,
           capabilities: { build: false, git: false, shellEscape: null, texlabPath: false },
+          settings,
         }),
         project_set_main_document: ({ input }) => ({
           project: {
@@ -37,6 +46,7 @@ describe("Main Document (TRD §3)", () => {
           candidates: [],
           trustPrompt: false,
           capabilities: { build: false, git: false, shellEscape: null, texlabPath: false },
+          settings,
         }),
       },
     });

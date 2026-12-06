@@ -2,6 +2,7 @@
 //! (traits implemented by `infrastructure`). No framework types here.
 
 pub mod app_info;
+pub mod build;
 pub mod error;
 pub mod ports;
 pub mod settings;

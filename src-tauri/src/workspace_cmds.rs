@@ -82,6 +82,10 @@ fn to_dto(state: &AppState, s: WorkspaceState) -> Result<cw::WorkspaceState, App
         candidates: s.candidates,
         trust_prompt: s.trust_prompt,
         capabilities: dto::capabilities_to_dto(caps),
+        settings: dto::project_settings_to_dto(
+            application::build::settings(state.project_settings.as_ref(), &s.project.id)
+                .map_err(errors::to_app_error)?,
+        ),
     })
 }
 
@@ -147,6 +151,7 @@ fn activate(app: &AppHandle, state: &AppState, o: Opened) -> Result<cw::Workspac
     *state.open.lock().unwrap_or_else(|p| p.into_inner()) =
         Some((id.clone(), Box::new((o.lock, watcher))));
     crate::lsp_cmds::start(app, &id, root, generation, o.state.project.trusted);
+    crate::build_cmds::start(app, &id, generation);
     to_dto(state, o.state)
 }
 
@@ -177,6 +182,7 @@ fn release_current(app: &AppHandle, state: &AppState) {
     state.generation.fetch_add(1, Ordering::SeqCst);
     *state.open.lock().unwrap_or_else(|p| p.into_inner()) = None;
     crate::lsp_cmds::stop(app);
+    crate::build_cmds::stop(app);
 }
 
 #[tauri::command]
@@ -283,6 +289,7 @@ pub fn project_close(
         *open = None; // drops the folder lock and the watcher
         drop(open);
         crate::lsp_cmds::stop(&app);
+        crate::build_cmds::stop(&app);
     }
     Ok(())
 }

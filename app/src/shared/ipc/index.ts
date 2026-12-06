@@ -2,6 +2,8 @@
 import { type IpcBridge, inTauri } from "./bridge";
 import type { Args, Command, Result } from "./commands";
 import { IpcError, toAppError } from "./errors";
+import type { BuildRequest } from "./generated/BuildRequest";
+import type { BuildStatus } from "./generated/BuildStatus";
 import type { CreateProjectInput } from "./generated/CreateProjectInput";
 import type { CspViolation } from "./generated/CspViolation";
 import type { DraftDiscard } from "./generated/DraftDiscard";
@@ -11,6 +13,7 @@ import type { FsChanged } from "./generated/FsChanged";
 import type { LspStatus } from "./generated/LspStatus";
 import type { NewEntryKind } from "./generated/NewEntryKind";
 import type { ProjectSetTrust } from "./generated/ProjectSetTrust";
+import type { ProjectSettingsPatch } from "./generated/ProjectSettingsPatch";
 import type { SaveInput } from "./generated/SaveInput";
 import type { SessionState } from "./generated/SessionState";
 import type { SettingsPatch } from "./generated/SettingsPatch";
@@ -77,12 +80,21 @@ export const ipc = {
   lspConnect: (projectId: string, onMessage: (message: string) => void) =>
     call("lsp_connect", { projectId, onMessage: bridge.channel<string>(onMessage) }),
   lspSend: (projectId: string, message: string) => call("lsp_send", { projectId, message }),
+  projectUpdateSettings: (projectId: string, patch: ProjectSettingsPatch) =>
+    call("project_update_settings", { input: { projectId, patch } }),
+  buildRequest: (input: BuildRequest) => call("build_request", { input }),
+  /** Cancels the active Build (only `buildId` when given) and clears the queue. */
+  buildCancel: (projectId: string, buildId?: string) =>
+    call("build_cancel", { input: buildId ? { projectId, buildId } : { projectId } }),
+  buildStatus: (projectId: string) => call("build_status", { projectId }),
 };
 
 /** Event name of the Project watcher stream (contract `FS_CHANGED_EVENT`). */
 export const FS_CHANGED_EVENT = "workspace://fs-changed";
 /** TexLab status stream (contract `LSP_STATE_EVENT`). */
 export const LSP_STATE_EVENT = "workspace://lsp-state";
+/** Build scheduler state stream (contract `BUILD_STATE_EVENT`). */
+export const BUILD_STATE_EVENT = "workspace://build-state";
 /** The window asks to close or the app to quit (contract `CLOSE_REQUESTED_EVENT`); answer with `appCloseResolve`. */
 export const CLOSE_REQUESTED_EVENT = "app://close-requested";
 
@@ -91,6 +103,8 @@ export const events = {
   onFsChanged: (handler: (env: EventEnvelope<FsChanged>) => void) =>
     bridge.listen<FsChanged>(FS_CHANGED_EVENT, handler),
   onLspState: (handler: (env: EventEnvelope<LspStatus>) => void) => bridge.listen<LspStatus>(LSP_STATE_EVENT, handler),
+  onBuildState: (handler: (env: EventEnvelope<BuildStatus>) => void) =>
+    bridge.listen<BuildStatus>(BUILD_STATE_EVENT, handler),
   /** Not an envelope: the event carries no payload. */
   onCloseRequested: (handler: () => void) => bridge.listen<null>(CLOSE_REQUESTED_EVENT, () => handler()),
 };
@@ -111,10 +125,15 @@ export function reportCspViolations(): void {
 export { IpcError, isAppError, toAppError } from "./errors";
 export { createSequenceTracker } from "./events";
 export type { AppError } from "./generated/AppError";
+export type { BuildRequestOutcome } from "./generated/BuildRequestOutcome";
+export type { BuildStateKind } from "./generated/BuildStateKind";
+export type { BuildStatus } from "./generated/BuildStatus";
+export type { BuildTrigger } from "./generated/BuildTrigger";
 export type { Capabilities } from "./generated/Capabilities";
 export type { CreateProjectInput } from "./generated/CreateProjectInput";
 export type { DeletePreview } from "./generated/DeletePreview";
 export type { DocumentSnapshot } from "./generated/DocumentSnapshot";
+export type { Engine } from "./generated/Engine";
 export type { ErrorCode } from "./generated/ErrorCode";
 export type { EventEnvelope } from "./generated/EventEnvelope";
 export type { FileEntry } from "./generated/FileEntry";
@@ -125,6 +144,8 @@ export type { LanguagePreference } from "./generated/LanguagePreference";
 export type { LspConnection } from "./generated/LspConnection";
 export type { LspStateKind } from "./generated/LspStateKind";
 export type { LspStatus } from "./generated/LspStatus";
+export type { ProjectSettings } from "./generated/ProjectSettings";
+export type { ProjectSettingsPatch } from "./generated/ProjectSettingsPatch";
 export type { ProjectSummary } from "./generated/ProjectSummary";
 export type { RecoveryDraft } from "./generated/RecoveryDraft";
 export type { SaveInput } from "./generated/SaveInput";

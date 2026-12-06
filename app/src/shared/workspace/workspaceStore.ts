@@ -4,6 +4,7 @@ import {
   type CreateProjectInput,
   IpcError,
   ipc,
+  type ProjectSettingsPatch,
   type ProjectSummary,
   toAppError,
   type WorkspaceState,
@@ -23,6 +24,10 @@ interface WorkspaceStore {
   create(input: CreateProjectInput, title: string): Promise<WorkspaceState | null>;
   locate(id: string, title: string): Promise<WorkspaceState | null>;
   setMainDocument(path: string): Promise<void>;
+  /** A Build resolved `% !TEX root` to another Main Document (already persisted by the backend). */
+  adoptMainDocument(path: string): void;
+  /** `project_update_settings` (engine, Auto build, auto-save, debounce, timeout; clamped by the backend). */
+  updateSettings(patch: ProjectSettingsPatch): Promise<void>;
   /** Answers the first-open Trust question (APP_FLOW §2.5). */
   decideTrust(trust: boolean): Promise<void>;
   close(): Promise<void>;
@@ -66,6 +71,22 @@ export const useWorkspace = create<WorkspaceStore>((set, get) => {
       const cur = get().current;
       if (!cur) return;
       await adopt(await run(() => ipc.projectSetMainDocument(cur.project.id, path)));
+    },
+    adoptMainDocument(path) {
+      const cur = get().current;
+      if (!cur || cur.mainDocument === path) return;
+      set({ current: { ...cur, mainDocument: path, candidates: [] } });
+    },
+    async updateSettings(patch) {
+      const cur = get().current;
+      if (!cur) return;
+      try {
+        const settings = await ipc.projectUpdateSettings(cur.project.id, patch);
+        const now = get().current;
+        if (now?.project.id === cur.project.id) set({ current: { ...now, settings } });
+      } catch (e) {
+        set({ error: asAppError(e) });
+      }
     },
     async decideTrust(trust) {
       const cur = get().current;

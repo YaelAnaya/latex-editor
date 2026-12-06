@@ -88,3 +88,102 @@ pub fn trust_event(change: cr::TrustChange, confirmed: bool) -> dt::TrustEvent {
         }
     }
 }
+
+use application::build::{View, ViewState};
+use contract::build as cb;
+use domain::build as db;
+use domain::magic::Engine;
+
+pub fn engine_to_dto(e: Engine) -> cb::Engine {
+    match e {
+        Engine::Pdflatex => cb::Engine::Pdflatex,
+        Engine::Xelatex => cb::Engine::Xelatex,
+        Engine::Lualatex => cb::Engine::Lualatex,
+    }
+}
+
+fn engine_from_dto(e: cb::Engine) -> Engine {
+    match e {
+        cb::Engine::Pdflatex => Engine::Pdflatex,
+        cb::Engine::Xelatex => Engine::Xelatex,
+        cb::Engine::Lualatex => Engine::Lualatex,
+    }
+}
+
+pub fn trigger_from_dto(t: cb::BuildTrigger) -> db::Trigger {
+    match t {
+        cb::BuildTrigger::Manual => db::Trigger::Manual,
+        cb::BuildTrigger::Auto => db::Trigger::Auto,
+    }
+}
+
+fn trigger_to_dto(t: db::Trigger) -> cb::BuildTrigger {
+    match t {
+        db::Trigger::Manual => cb::BuildTrigger::Manual,
+        db::Trigger::Auto => cb::BuildTrigger::Auto,
+    }
+}
+
+pub fn project_settings_to_dto(s: db::BuildSettings) -> cb::ProjectSettings {
+    cb::ProjectSettings {
+        engine: engine_to_dto(s.engine),
+        auto_build: s.auto_build,
+        auto_save: s.auto_save,
+        debounce_ms: s.debounce_ms,
+        timeout_seconds: s.timeout_seconds,
+    }
+}
+
+pub fn settings_change_from_dto(p: cb::ProjectSettingsPatch) -> db::BuildSettingsChange {
+    db::BuildSettingsChange {
+        engine: p.engine.map(engine_from_dto),
+        auto_build: p.auto_build,
+        auto_save: p.auto_save,
+        debounce_ms: p.debounce_ms,
+        timeout_seconds: p.timeout_seconds,
+    }
+}
+
+pub fn build_status_to_dto(v: &View, available: bool) -> cb::BuildStatus {
+    cb::BuildStatus {
+        state: match v.state {
+            ViewState::Idle => cb::BuildStateKind::Idle,
+            ViewState::Queued => cb::BuildStateKind::Queued,
+            ViewState::Preparing => cb::BuildStateKind::Preparing,
+            ViewState::Running => cb::BuildStateKind::Running,
+            ViewState::Validating => cb::BuildStateKind::Validating,
+            ViewState::Canceling => cb::BuildStateKind::Canceling,
+        },
+        active: v.active.as_ref().map(|a| cb::ActiveBuild {
+            build_id: a.build_id.clone(),
+            trigger: trigger_to_dto(a.trigger),
+            main_document: a.plan.main_document.clone(),
+            engine: engine_to_dto(a.plan.engine),
+        }),
+        pending: v.pending.map(trigger_to_dto),
+        last: v.last.as_ref().map(|l| cb::BuildResult {
+            build_id: l.build_id.clone(),
+            trigger: trigger_to_dto(l.trigger),
+            main_document: l.main_document.clone(),
+            engine: engine_to_dto(l.engine),
+            status: match l.status {
+                db::Status::Succeeded => cb::BuildResultStatus::Succeeded,
+                db::Status::Canceled | db::Status::Interrupted => cb::BuildResultStatus::Canceled,
+                _ => cb::BuildResultStatus::Failed,
+            },
+            error_code: l.error_code.clone(),
+        }),
+        available,
+    }
+}
+
+/// The state before the Workspace's scheduler exists.
+pub fn idle_build_status(available: bool) -> cb::BuildStatus {
+    cb::BuildStatus {
+        state: cb::BuildStateKind::Idle,
+        active: None,
+        pending: None,
+        last: None,
+        available,
+    }
+}
