@@ -566,6 +566,7 @@ describe("Clean and rebuild (M4-02)", () => {
         engine: "pdflatex",
         status: "failed",
         errorCode: code,
+        failedTool: null,
       },
     });
     await renderWorkspace({ handlers: { build_status: failed } });
@@ -578,7 +579,10 @@ describe("Clean and rebuild (M4-02)", () => {
     ["IO_ERROR", /files couldn't be copied for building/],
     ["NOT_FOUND", /the Main Document is no longer in the Project/],
     ["PATH_DENIED", /differ only in letter case or accents/],
-    ["TIMEOUT", /^The build failed \(TIMEOUT\)\.$/],
+    ["TIMEOUT", /took longer than its time limit/],
+    ["TOOL_FAILED", /^The build finished with errors\. The last valid PDF is kept\.$/],
+    ["ARTIFACT_INVALID", /didn't produce a PDF/],
+    ["SOMETHING_NEW", /^The build failed \(SOMETHING_NEW\)\.$/],
   ])("a failed Build with %s gets a notice", async (errorCode, text) => {
     await renderWorkspace({
       handlers: {
@@ -594,6 +598,7 @@ describe("Clean and rebuild (M4-02)", () => {
             engine: "pdflatex",
             status: "failed",
             errorCode,
+            failedTool: null,
           },
         }),
       },
@@ -616,6 +621,7 @@ describe("Clean and rebuild (M4-02)", () => {
             engine: "pdflatex",
             status: "failed",
             errorCode: "CONFLICT",
+            failedTool: null,
           },
         }),
       },

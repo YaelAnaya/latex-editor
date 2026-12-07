@@ -41,11 +41,33 @@ impl Phase {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Outcome {
     Succeeded,
-    /// `error_code` is an `AppError` code (`TIMEOUT`, `TOOL_FAILED`…), kept in `build.error_code`.
+    /// `error_code` is an `AppError` code (`TIMEOUT`, `TOOL_FAILED`…), kept in
+    /// `build.error_code`. `tool` names the tool that is missing or could not
+    /// run (`latexmk`, the engine, `biber`…) for `TOOL_MISSING`/`TOOL_FAILED`;
+    /// `None` when the document itself has errors.
     Failed {
         error_code: String,
+        tool: Option<String>,
     },
     Canceled,
+}
+
+impl Outcome {
+    /// A failure not tied to a tool.
+    pub fn failed(error_code: impl Into<String>) -> Self {
+        Self::Failed {
+            error_code: error_code.into(),
+            tool: None,
+        }
+    }
+
+    /// `tool` is missing or could not run.
+    pub fn tool_failed(error_code: impl Into<String>, tool: impl Into<String>) -> Self {
+        Self::Failed {
+            error_code: error_code.into(),
+            tool: Some(tool.into()),
+        }
+    }
 }
 
 /// Durable statuses of the `build` table. `queued` and `canceling` are runtime

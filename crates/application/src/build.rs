@@ -10,8 +10,8 @@
 
 use crate::error::AppErrorKind;
 use crate::ports::{
-    BuildJob, BuildPlan, IdGenerator, MainDocumentRepository, ProjectFolders,
-    ProjectSettingsRepository, SourceReader, ToolReadiness, TrustRepository,
+    BuildJob, BuildPlan, BuildToolchain, IdGenerator, MainDocumentRepository, ProjectFolders,
+    ProjectSettingsRepository, SourceReader, ToolReadiness, ToolVersions, TrustRepository,
 };
 use domain::build::{
     BuildSettings, BuildSettingsChange, MainSource, Outcome, Phase, ResolveError, Status, Trigger,
@@ -61,6 +61,8 @@ pub struct Finished {
     pub engine: Engine,
     pub status: Status,
     pub error_code: Option<String>,
+    /// The tool that is missing or could not run, for `TOOL_MISSING`/`TOOL_FAILED`.
+    pub failed_tool: Option<String>,
 }
 
 /// What the UI shows (`build_status` and `workspace://build-state`).
@@ -264,9 +266,9 @@ impl Scheduler {
             outcome
         };
         let status = Status::of_outcome(&outcome);
-        let error_code = match &outcome {
-            Outcome::Failed { error_code } => Some(error_code.clone()),
-            _ => None,
+        let (error_code, failed_tool) = match &outcome {
+            Outcome::Failed { error_code, tool } => (Some(error_code.clone()), tool.clone()),
+            _ => (None, None),
         };
         let mut fx = vec![Effect::Record {
             build_id: a.build_id.clone(),
@@ -289,6 +291,7 @@ impl Scheduler {
             engine: a.plan.engine,
             status,
             error_code,
+            failed_tool,
         });
         self.start_due(now, ids, replan, &mut fx);
         if let (None, Some(p)) = (&self.active, &self.pending) {
@@ -425,7 +428,7 @@ pub enum RequestError {
     ToolMissing {
         tool: &'static str,
     },
-    /// No Build runner yet (until M4-03 wires it).
+    /// No runner can enforce the process policy on this platform.
     Unavailable,
     /// "Choose a Main Document".
     NoMainDocument,
@@ -435,6 +438,12 @@ pub enum RequestError {
         reason: String,
     },
     InvalidActivePath,
+    /// The Main Document's name can't be passed to latexmk safely
+    /// ([`crate::latexmk::check_main_document`]): the user must rename it.
+    UnsafeMainDocument {
+        path: String,
+        reason: crate::latexmk::UnsafeName,
+    },
     Storage(AppErrorKind),
 }
 
@@ -446,6 +455,8 @@ impl From<AppErrorKind> for RequestError {
 
 /// A request that passed the gate.
 #[derive(Debug, Clone, PartialEq, Eq)]
+// One value per request, moved straight into the scheduler: boxing the plan buys nothing.
+#[allow(clippy::large_enum_variant)]
 pub enum Gate {
     /// An automatic request while Auto build is off: nothing to do.
     Ignored,
@@ -505,13 +516,24 @@ pub fn prepare(
             reason: "not an existing .tex file".into(),
         });
     }
+    // Before anything else can use it: latexmk would hand an unsafe name to `sh`.
+    if let Err(reason) = crate::latexmk::check_main_document(&main) {
+        return Err(RequestError::UnsafeMainDocument { path: main, reason });
+    }
     let main_text = d.sources.head(root, &main).unwrap_or_default();
     let (engine, rejected_program) = resolve_engine(&main_text, settings.engine);
-    for tool in ["latexmk", engine.as_str()] {
-        if !matches!(d.tools.state(tool), ToolState::Ready { .. }) {
-            return Err(RequestError::ToolMissing { tool });
+    let texbin = d
+        .tools
+        .texbin()
+        .ok_or(RequestError::ToolMissing { tool: "latexmk" })?;
+    let mut versions = [None, None];
+    for (slot, tool) in versions.iter_mut().zip(["latexmk", engine.as_str()]) {
+        match d.tools.state(tool) {
+            ToolState::Ready { version } => *slot = Some(version).filter(|v| !v.is_empty()),
+            _ => return Err(RequestError::ToolMissing { tool }),
         }
     }
+    let [latexmk_version, engine_version] = versions;
     if !d.executor_available {
         return Err(RequestError::Unavailable);
     }
@@ -533,6 +555,13 @@ pub fn prepare(
             },
             timeout: Duration::from_secs(u64::from(settings.timeout_seconds)),
             clean: false,
+            toolchain: BuildToolchain {
+                texbin,
+                versions: ToolVersions {
+                    latexmk: latexmk_version,
+                    engine: engine_version,
+                },
+            },
         },
         main_changed,
         rejected_program,

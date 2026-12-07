@@ -11,6 +11,7 @@ import { Label } from "@/shared/ui/label";
 import { Switch } from "@/shared/ui/switch";
 import { useWorkspace } from "@/shared/workspace/workspaceStore";
 import { cancelBuild, isBusy, requestBuild, useBuild } from "./buildStore";
+import { useLatexmkrc } from "./latexmkrc";
 
 const mac = typeof navigator !== "undefined" && /Mac/.test(navigator.platform);
 export const BUILD_SHORTCUT = mac ? "⌘↩" : "Ctrl+Enter";
@@ -152,6 +153,21 @@ export function BuildStatusItem() {
   return <span aria-live="polite">{text}</span>;
 }
 
+/**
+ * Persistent while the Project allows restricted shell-escape (ADR-0015,
+ * brief §6): Builds may then run TeX Live's restricted list.
+ */
+export function ShellEscapeItem() {
+  const t = useT();
+  const restricted = useWorkspace((s) => s.current?.capabilities.shellEscape === "restricted");
+  if (!restricted) return null;
+  return (
+    <span className="font-medium text-warning" title={t("status.shellEscapeHint")}>
+      {t("status.shellEscape")}
+    </span>
+  );
+}
+
 /** The engine of the running Build, otherwise the Project's. */
 export function EngineItem() {
   const t = useT();
@@ -161,14 +177,40 @@ export function EngineItem() {
   return <span>{shown ? ENGINE_LABELS[shown] : t("status.engine")}</span>;
 }
 
-/** Build failures with a message of their own (snapshot limits, files changing mid-copy; M4-02). */
+/**
+ * Build failures with a message of their own: snapshot limits, files changing
+ * mid-copy (M4-02); errors in the document, timeout, no PDF (M4-03).
+ */
 const FAILURES: Record<string, MessageKey> = {
   LIMIT_EXCEEDED: "build.failed.LIMIT_EXCEEDED",
   CONFLICT: "build.failed.CONFLICT",
   NOT_FOUND: "build.failed.NOT_FOUND",
   PATH_DENIED: "build.failed.PATH_DENIED",
   IO_ERROR: "build.failed.IO_ERROR",
+  TOOL_FAILED: "build.failed.TOOL_FAILED",
+  TIMEOUT: "build.failed.TIMEOUT",
+  ARTIFACT_INVALID: "build.failed.ARTIFACT_INVALID",
+  INVALID_ARGUMENT: "build.failed.INVALID_ARGUMENT",
 };
+
+/** The text of a failed Build, and whether its fix is in the TeX tools. */
+function failureText(
+  t: ReturnType<typeof useT>,
+  last: NonNullable<BuildStatus["last"]>,
+): { text: string; tools: boolean } {
+  const tool = last.failedTool;
+  // A named tool (missing, or failing to run: Biber on macOS 27…) says which one.
+  if (tool && last.errorCode === "TOOL_MISSING")
+    return { text: t("build.failed.toolMissing").replace("{tool}", tool), tools: true };
+  if (tool && last.errorCode === "TOOL_FAILED")
+    return { text: t("build.failed.toolFailed").replace("{tool}", tool), tools: true };
+  // Any other code gets the generic notice, naming the code.
+  const text =
+    last.errorCode && last.errorCode in FAILURES
+      ? t(FAILURES[last.errorCode] as MessageKey)
+      : t("build.failed.generic").replace("{code}", last.errorCode ?? "—");
+  return { text, tools: false };
+}
 
 /** Notices under the toolbar: blocked by unsaved files, refused request, rejected engine, failed snapshot. */
 export function useBuildNotices(): {
@@ -181,18 +223,26 @@ export function useBuildNotices(): {
   const errorText = useErrorText();
   const openSettings = useOpenSettings();
   const { blocked, error, rejectedProgram, dismiss, status, dismissedFailure } = useBuild();
+  const rc = useLatexmkrc();
   const notes: ReturnType<typeof useBuildNotices> = [];
   const last = status?.state === "idle" ? status.last : null;
-  if (last?.status === "failed" && last.buildId !== dismissedFailure)
+  if (last?.status === "failed" && last.buildId !== dismissedFailure) {
+    const { text, tools } = failureText(t, last);
     notes.push({
       key: "build-failed",
       tone: "error",
-      // Any other code gets the generic notice, naming the code.
-      text:
-        last.errorCode && last.errorCode in FAILURES
-          ? t(FAILURES[last.errorCode] as MessageKey)
-          : t("build.failed.generic").replace("{code}", last.errorCode ?? "—"),
-      action: { label: t("editor.dismiss"), run: () => useBuild.setState({ dismissedFailure: last.buildId }) },
+      text,
+      action: tools
+        ? { label: t("build.setupTools"), run: openSettings }
+        : { label: t("editor.dismiss"), run: () => useBuild.setState({ dismissedFailure: last.buildId }) },
+    });
+  }
+  if (rc.files.length > 0 && !rc.dismissed)
+    notes.push({
+      key: "build-latexmkrc",
+      tone: "info",
+      text: t("build.latexmkrc"),
+      action: { label: t("build.moreInfo"), run: () => useLatexmkrc.setState({ info: true }) },
     });
   if (blocked)
     notes.push({
@@ -204,7 +254,8 @@ export function useBuildNotices(): {
   if (error) {
     const tool = typeof error.details?.tool === "string" ? error.details.tool : "";
     const root = typeof error.details?.root === "string" ? error.details.root : "";
-    const text = errorText(error.messageKey).replace("{tool}", tool).replace("{root}", root);
+    const path = typeof error.details?.path === "string" ? error.details.path : "";
+    const text = errorText(error.messageKey).replace("{tool}", tool).replace("{root}", root).replace("{path}", path);
     const action =
       error.messageKey === "build.noMainDocument"
         ? { label: t("build.chooseMain"), run: () => document.getElementById("main-document-select")?.focus() }
@@ -221,4 +272,28 @@ export function useBuildNotices(): {
       action: { label: t("editor.dismiss"), run: dismiss },
     });
   return notes;
+}
+
+/** "More info" on the `.latexmkrc` notice: why it is ignored, and where it is. */
+export function LatexmkrcDialog() {
+  const t = useT();
+  const { files, info } = useLatexmkrc();
+  return (
+    <Dialog open={info} onOpenChange={(open) => useLatexmkrc.setState({ info: open })}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{t("build.latexmkrcTitle")}</DialogTitle>
+          <DialogDescription>{t("build.latexmkrcBody")}</DialogDescription>
+        </DialogHeader>
+        <p className="text-sm text-muted-foreground">
+          {t("build.latexmkrcFiles").replace("{files}", files.join(", "))}
+        </p>
+        <DialogFooter>
+          <Button onClick={() => useLatexmkrc.setState({ info: false, dismissed: true })}>
+            {t("build.latexmkrcOk")}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
 }

@@ -7,4 +7,10 @@ export type BuildResult = { buildId: string, trigger: BuildTrigger, mainDocument
 /**
  * An `AppError` code (`TIMEOUT`, `TOOL_FAILED`…) for a failed Build.
  */
-errorCode: string | null, };
+errorCode: string | null, 
+/**
+ * The tool that is missing or could not run (`latexmk`, the engine,
+ * `biber`, `bibtex`…) for `TOOL_MISSING`/`TOOL_FAILED`; null when the
+ * document itself has errors (M4-03).
+ */
+failedTool: string | null, };

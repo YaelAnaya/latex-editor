@@ -22,7 +22,7 @@ use contract::system::{AppInfo, CspViolation};
 use contract::toolchain::{TexbinSource, ToolchainReport, ToolchainSetPath};
 use contract::trust::{Capabilities, ProjectSetTrust};
 use domain::ids::ProjectId;
-use infrastructure::build::UnavailableExecutor;
+use infrastructure::build::SnapshotExecutor;
 use infrastructure::cache::{CacheManager, SweepPolicy};
 use infrastructure::clock::SystemClock;
 use infrastructure::db::builds::SqliteBuilds;
@@ -35,7 +35,9 @@ use infrastructure::db::toolchain::SqliteToolchainConfig;
 use infrastructure::db::trust::SqliteTrust;
 use infrastructure::db::{Database, builds};
 use infrastructure::folders::{DiskFolders, DiskLocks, UuidV4};
+use infrastructure::latexmk::LatexmkRunner;
 use infrastructure::process::Supervisor;
+use infrastructure::snapshot::{OperationLocks, SnapshotStore};
 use infrastructure::version::CrateVersion;
 use std::any::Any;
 use std::collections::HashSet;
@@ -79,13 +81,17 @@ pub(crate) struct AppState {
     pub(crate) project_settings: Box<dyn ProjectSettingsRepository>,
     pub(crate) sources: Box<dyn SourceReader>,
     pub(crate) builds: Arc<dyn BuildRepository>,
-    /// Unavailable until the latexmk runner lands (M4-03), which wires
-    /// `infrastructure::build::SnapshotExecutor` (snapshot store + runner) here.
+    /// Snapshot store + latexmk runner (M4-02/M4-03).
     pub(crate) build_executor: Arc<dyn BuildExecutor>,
     /// The open Workspace's Build scheduler (M4-01).
     pub(crate) build: Mutex<Option<build_cmds::BuildSlot>>,
     /// The last toolchain detection and the TeX bin directory it probed.
     pub(crate) detected: Mutex<Option<Detected>>,
+    /// Held while a toolchain detection runs: a Build request waits for one in flight.
+    pub(crate) detecting: tokio::sync::Mutex<()>,
+    /// Closed Build schedulers whose canceled Build may still be stopping
+    /// (another Project opened, Locate): waited for on close and on exit.
+    pub(crate) stopping: Mutex<Vec<infrastructure::build::BuildService>>,
 }
 
 #[tauri::command]
@@ -135,7 +141,28 @@ pub(crate) fn resolve_texbin(
     )
 }
 
-async fn detect_report(state: &AppState) -> Result<ToolchainReport, AppError> {
+/// A fresh detection; detections never overlap (`AppState::detecting`).
+pub(crate) async fn detect_report(state: &AppState) -> Result<ToolchainReport, AppError> {
+    let _one = state.detecting.lock().await;
+    detect_unlocked(state).await
+}
+
+/// Detects unless the last detection already covers the current TeX bin
+/// directory. A caller that finds one in flight waits for it and uses it.
+pub(crate) async fn ensure_detected(state: &AppState) {
+    build_cmds::detect_once(
+        &state.detecting,
+        || build_cmds::detected_here(state),
+        || async {
+            if let Err(e) = detect_unlocked(state).await {
+                eprintln!("toolchain: detection failed: {}", e.message_key);
+            }
+        },
+    )
+    .await;
+}
+
+async fn detect_unlocked(state: &AppState) -> Result<ToolchainReport, AppError> {
     let (dir, source) = resolve_texbin(state.toolchain.as_ref())?;
     let tools = match &dir {
         Some(d) => application::toolchain::detect(state.runner.as_ref(), d).await,
@@ -275,7 +302,16 @@ pub fn run() {
             if let Err(e) = settings.import_legacy_json(&data.join("settings.json")) {
                 eprintln!("settings import skipped: {e}");
             }
-            startup_recovery(&db, clock.as_ref(), &CacheManager::new(cache));
+            startup_recovery(&db, clock.as_ref(), &CacheManager::new(cache.clone()));
+            let builds: Arc<dyn BuildRepository> = Arc::new(SqliteBuilds::new(db.clone()));
+            // One workspace operation lock per Project, shared by everything
+            // that prepares snapshots (TRD §2); never held while compiling.
+            let operation_locks = Arc::new(OperationLocks::default());
+            let build_executor = Arc::new(SnapshotExecutor::new(
+                Arc::new(SnapshotStore::new(cache, operation_locks)),
+                Arc::new(LatexmkRunner::new(Arc::new(Supervisor))),
+                builds.clone(),
+            ));
             app.manage(AppState {
                 settings: Box::new(settings),
                 projects: Box::new(SqliteProjects::new(db.clone())),
@@ -297,10 +333,12 @@ pub fn run() {
                 settings_lock: Mutex::new(()),
                 project_settings: Box::new(SqliteProjectSettings::new(db.clone())),
                 sources: Box::new(DiskFolders),
-                builds: Arc::new(SqliteBuilds::new(db.clone())),
-                build_executor: Arc::new(UnavailableExecutor),
+                builds,
+                build_executor,
                 build: Mutex::new(None),
                 detected: Mutex::new(None),
+                detecting: tokio::sync::Mutex::new(()),
+                stopping: Mutex::new(Vec::new()),
             });
             // An unbundled binary started from a terminal opens behind other windows otherwise (M0-01).
             if let Some(w) = app.get_webview_window("main") {
@@ -361,14 +399,17 @@ pub fn run() {
         })
         .build(tauri::generate_context!())
         .expect("error while building the application")
-        .run(|app, event| {
-            if let RunEvent::ExitRequested {
+        .run(|app, event| match event {
+            RunEvent::ExitRequested {
                 code: None, api, ..
-            } = event
-                && session_cmds::hold_close(app)
-            {
-                api.prevent_exit();
-            }
+            } if session_cmds::hold_close(app) => api.prevent_exit(),
+            // However the app ends, a running Build's process tree is stopped
+            // first: nothing outlives the app (M4-03).
+            RunEvent::Exit => tauri::async_runtime::block_on(build_cmds::stop_and_wait(
+                app,
+                build_cmds::STOP_WAIT,
+            )),
+            _ => {}
         });
 }
 

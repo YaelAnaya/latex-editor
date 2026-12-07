@@ -3,6 +3,7 @@
 //!
 //! ```text
 //! <appCache>/projects/<projectId>/main/<mainKey>/snapshot.json              sync state (internal)
+//! <appCache>/projects/<projectId>/main/<mainKey>/output-mode.json           engine + shell-escape of the outputs
 //! <appCache>/projects/<projectId>/main/<mainKey>/src/                       the frozen copy
 //! <appCache>/projects/<projectId>/main/<mainKey>/src/<main dir>/_latex-editor-out/   auxiliaries
 //! <appCache>/projects/<projectId>/artifacts/<buildId>/manifest.json         what the Build compiled
@@ -43,6 +44,9 @@ use std::time::Duration;
 /// The persistent output directory, next to the Main Document in the snapshot.
 pub const OUT_DIR: &str = "_latex-editor-out";
 const STATE_FILE: &str = "snapshot.json";
+/// The engine and shell-escape mode the output directory was last built with
+/// (outside `src`, so TeX can't write it under `openout_any=p`).
+const OUTPUT_MODE_FILE: &str = "output-mode.json";
 const MANIFEST_FILE: &str = "manifest.json";
 
 /// Directories never copied, at any depth: VCS internals, our output
@@ -929,6 +933,16 @@ fn copy_file(project: &Dir, src: &Dir, e: &Scanned, cancel: &Cancel) -> Result<H
     })
 }
 
+/// The output directory has nothing in it (or doesn't exist yet).
+fn dir_is_empty(src: &Dir, out_rel: &str) -> Result<bool, SnapshotError> {
+    match src.read_dir(out_rel) {
+        Ok(mut entries) => Ok(entries.next().is_none()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(true),
+        // Not a directory (a file in its place): emptying it recreates it.
+        Err(_) => Ok(false),
+    }
+}
+
 /// Empties the output directory (recreating it): only auxiliaries live there.
 fn empty_out_dir(src: &Dir, out_rel: &str) -> Result<(), SnapshotError> {
     match src.symlink_metadata(out_rel) {
@@ -984,6 +998,13 @@ fn save_state(
         message: e.to_string(),
     })?;
     write_atomic(main, STATE_FILE, &bytes)
+}
+
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct OutputMode {
+    engine: String,
+    shell_escape: String,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -1163,9 +1184,34 @@ impl Snapshotter for SnapshotStore {
                 Err(Stop::Fail(e)) => return Err(e),
             }
         };
-        if plan.clean {
+        // latexmk does not rerun when only `-latexoption` changes, and the
+        // auxiliaries of another engine or shell-escape mode don't belong
+        // here: a different mode starts from an empty output directory (M4-03).
+        let mode = OutputMode {
+            engine: plan.engine.as_str().to_owned(),
+            shell_escape: shell_escape_str(plan.shell_escape).to_owned(),
+        };
+        // Unknown counts as different: a record that can't be read, or none
+        // next to an output directory that already has something in it.
+        let last_mode = match main.read(OUTPUT_MODE_FILE) {
+            Ok(b) => serde_json::from_slice::<OutputMode>(&b).ok(),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(e) => return Err(io("read output mode")(e)),
+        };
+        let mode_changed = match &last_mode {
+            Some(last) => *last != mode,
+            None => !dir_is_empty(&src, &out_rel)?,
+        };
+        if plan.clean || mode_changed {
             empty_out_dir(&src, &out_rel)?;
             stats.cleaned = true;
+        }
+        if last_mode.as_ref() != Some(&mode) {
+            write_atomic(
+                &main,
+                OUTPUT_MODE_FILE,
+                &serde_json::to_vec(&mode).unwrap_or_default(),
+            )?;
         }
         if cancel.is_cancelled() {
             return Err(SnapshotError::Canceled);
@@ -1188,7 +1234,7 @@ impl Snapshotter for SnapshotStore {
             snapshot_root_key: format!("{main_rel}/src"),
             output_root_key: format!("{main_rel}/src/{out_rel}"),
             main_key: key,
-            tools: ToolVersions::default(),
+            tools: plan.toolchain.versions.clone(),
         };
         let artifact_rel = format!("artifacts/{}", job.build_id);
         // Validates the Build id as a single cache component.

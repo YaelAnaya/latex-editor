@@ -30,6 +30,8 @@ interface WorkspaceStore {
   updateSettings(patch: ProjectSettingsPatch): Promise<void>;
   /** Answers the first-open Trust question (APP_FLOW §2.5). */
   decideTrust(trust: boolean): Promise<void>;
+  /** Restricted shell-escape (ADR-0015): enabling sends the second confirmation the user just gave. */
+  setRestrictedShellEscape(on: boolean): Promise<void>;
   close(): Promise<void>;
   clearError(): void;
 }
@@ -102,6 +104,21 @@ export const useWorkspace = create<WorkspaceStore>((set, get) => {
         set({
           current: { ...cur, trustPrompt: false, capabilities: caps, project: { ...cur.project, trusted: true } },
         });
+    },
+    async setRestrictedShellEscape(on) {
+      const cur = get().current;
+      if (!cur) return;
+      try {
+        const capabilities = await ipc.projectSetTrust({
+          projectId: cur.project.id,
+          change: on ? "enableRestrictedShellEscape" : "disableRestrictedShellEscape",
+          confirmed: on,
+        });
+        const now = get().current;
+        if (now?.project.id === cur.project.id) set({ current: { ...now, capabilities } });
+      } catch (e) {
+        set({ error: asAppError(e) });
+      }
     },
     async close() {
       const cur = get().current;

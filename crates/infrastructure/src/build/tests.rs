@@ -209,6 +209,7 @@ fn plan(main: &str) -> BuildPlan {
         shell_escape: ShellEscape::Off,
         timeout: Duration::from_secs(120),
         clean: false,
+        toolchain: Default::default(),
     }
 }
 
@@ -353,6 +354,24 @@ async fn a_result_after_the_workspace_closes_is_dropped() {
     );
 }
 
+#[tokio::test(start_paused = true)]
+async fn wait_idle_returns_once_the_canceled_build_has_stopped() {
+    let h = harness(FakeExecutor::new(10_000), 800);
+    // Nothing runs: at once.
+    h.service.wait_idle().await;
+    h.service.request(Trigger::Manual, plan("a.tex")).unwrap();
+    sleep_ms(50).await;
+    assert_eq!(h.executor.running.load(Ordering::SeqCst), 1);
+    h.service.close();
+    h.service.wait_idle().await;
+    assert_eq!(
+        h.executor.running.load(Ordering::SeqCst),
+        0,
+        "the executor ended before wait_idle returned"
+    );
+    assert_eq!(h.repo.statuses("b1").last(), Some(&Status::Canceled));
+}
+
 #[tokio::test]
 async fn the_unavailable_executor_spawns_nothing() {
     let e = UnavailableExecutor;
@@ -462,9 +481,7 @@ impl BuildRunner for FakeRunner {
             progress(Phase::Validating);
             self.seen.lock().unwrap().push((snapshot, held, aux));
             if self.fail_next.swap(false, Ordering::SeqCst) {
-                return Outcome::Failed {
-                    error_code: "TOOL_FAILED".into(),
-                };
+                return Outcome::failed("TOOL_FAILED");
             }
             Outcome::Succeeded
         })
@@ -614,4 +631,87 @@ async fn the_preparing_phase_syncs_the_snapshot_before_the_runner_compiles() {
     assert!(artifacts.join("b1/manifest.json").is_file());
     assert!(repo.manifests.lock().unwrap().contains_key("b1"));
     service.close();
+}
+
+/// Runs for a while, counting how many runs overlap.
+struct SlowRunner {
+    running: AtomicUsize,
+    max_running: AtomicUsize,
+    runs: AtomicUsize,
+}
+
+impl BuildRunner for SlowRunner {
+    fn available(&self) -> bool {
+        true
+    }
+    fn run(
+        &self,
+        _job: BuildJob,
+        _snapshot: PreparedSnapshot,
+        cancel: Cancel,
+        _progress: BuildProgress,
+    ) -> BoxFuture<'_, Outcome> {
+        Box::pin(async move {
+            let n = self.running.fetch_add(1, Ordering::SeqCst) + 1;
+            self.max_running.fetch_max(n, Ordering::SeqCst);
+            self.runs.fetch_add(1, Ordering::SeqCst);
+            for _ in 0..30 {
+                if cancel.is_cancelled() {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            self.running.fetch_sub(1, Ordering::SeqCst);
+            Outcome::Succeeded
+        })
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn builds_of_one_project_never_overlap_even_across_services() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("p");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join("main.tex"), "\\documentclass{article}").unwrap();
+    let store = Arc::new(SnapshotStore::new(tmp.path().join("cache"), Arc::default()));
+    let runner = Arc::new(SlowRunner {
+        running: AtomicUsize::new(0),
+        max_running: AtomicUsize::new(0),
+        runs: AtomicUsize::new(0),
+    });
+    let executor = SnapshotExecutor::new(store, runner.clone(), Arc::new(Repo::default()));
+    let job = |id: &str| BuildJob {
+        build_id: id.into(),
+        trigger: Trigger::Manual,
+        plan: BuildPlan {
+            project_root: root.clone(),
+            ..plan("main.tex")
+        },
+    };
+    // A dying Build of the old Workspace and the new Workspace's first one (Locate).
+    let (a, b) = tokio::join!(
+        executor.execute(job("old"), Cancel::default(), Arc::new(|_| {})),
+        executor.execute(job("new"), Cancel::default(), Arc::new(|_| {})),
+    );
+    assert_eq!((a, b), (Outcome::Succeeded, Outcome::Succeeded));
+    assert_eq!(
+        runner.max_running.load(Ordering::SeqCst),
+        1,
+        "one at a time"
+    );
+    // Canceled while waiting for its turn: never prepares or runs.
+    let waiting = Cancel::default();
+    let c = waiting.clone();
+    let (first, second) = tokio::join!(
+        executor.execute(job("b1"), Cancel::default(), Arc::new(|_| {})),
+        async {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            c.cancel();
+            executor
+                .execute(job("b2"), c.clone(), Arc::new(|_| {}))
+                .await
+        },
+    );
+    assert_eq!((first, second), (Outcome::Succeeded, Outcome::Canceled));
+    assert_eq!(runner.runs.load(Ordering::SeqCst), 3);
 }

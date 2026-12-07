@@ -70,6 +70,10 @@ pub struct BuildResult {
     pub status: BuildResultStatus,
     /// An `AppError` code (`TIMEOUT`, `TOOL_FAILED`…) for a failed Build.
     pub error_code: Option<String>,
+    /// The tool that is missing or could not run (`latexmk`, the engine,
+    /// `biber`, `bibtex`…) for `TOOL_MISSING`/`TOOL_FAILED`; null when the
+    /// document itself has errors (M4-03).
+    pub failed_tool: Option<String>,
 }
 
 /// Result of `build_status` / `build_cancel` and payload of `workspace://build-state`.
@@ -84,7 +88,8 @@ pub struct BuildStatus {
     pub pending: Option<BuildTrigger>,
     /// The last Build that ended in this Workspace.
     pub last: Option<BuildResult>,
-    /// False while no Build runner is wired (until M4-03): the controls stay disabled.
+    /// False where no runner can enforce the process policy (no process-tree
+    /// termination on this platform yet): the controls stay disabled.
     pub available: bool,
 }
 

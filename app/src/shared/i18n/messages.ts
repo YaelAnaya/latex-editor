@@ -308,6 +308,38 @@ export const en = {
   "settings.autoSave": "Save automatically",
   "settings.debounce": "Wait before automatic builds",
   "settings.timeout": "Build time limit",
+  // M4-03
+  "build.failed.TOOL_FAILED": "The build finished with errors. The last valid PDF is kept.",
+  "build.failed.toolFailed":
+    "{tool} couldn't finish, so the build stopped. If it doesn't start at all, check the TeX tools.",
+  "build.failed.toolMissing": "The build stopped: {tool} wasn't found in the TeX distribution.",
+  "build.failed.TIMEOUT":
+    "The build took longer than its time limit and was stopped. You can raise the limit in Settings.",
+  "build.failed.ARTIFACT_INVALID": "The build finished but didn't produce a PDF.",
+  "build.unsafeName":
+    "“{path}” can't be built: latexmk would pass its name to the shell. Rename it using letters, digits, spaces and . _ + = , @ ( ) - (not starting with -), ending in .tex.",
+  "build.failed.INVALID_ARGUMENT":
+    "The build didn't start: the Main Document's name has characters latexmk can't be given safely. Rename it.",
+  "build.latexmkrc": "This project has a .latexmkrc that isn't run for security reasons.",
+  "build.moreInfo": "More info",
+  "build.latexmkrcTitle": "Why isn't .latexmkrc run?",
+  "build.latexmkrcBody":
+    "A .latexmkrc file is a Perl program, so running it could do anything your user account can do. Builds always ignore it and use the editor's own settings (engine, SyncTeX, output folder); custom rules or commands in it don't apply.",
+  "build.latexmkrcFiles": "Found: {files}",
+  "build.latexmkrcOk": "Got it",
+  "status.shellEscape": "Restricted shell-escape",
+  "status.shellEscapeHint":
+    "Builds of this Project may run the programs on TeX Live's restricted list (such as minted's latexminted). Turn it off in Settings.",
+  "close.buildTitle": "A build is running",
+  "close.buildBody": "Closing the project cancels it.",
+  "close.cancelBuild": "Cancel build and close",
+  "close.keepEditing": "Keep editing",
+  "settings.shellEscape": "Restricted shell-escape",
+  "settings.shellEscapeHint": "Lets builds run TeX Live's restricted list (minted v3, epstopdf…). Needs Trust.",
+  "settings.shellEscapeTitle": "Allow restricted shell-escape?",
+  "settings.shellEscapeBody":
+    "Some programs on TeX Live's restricted list run code from the Project (minted's latexminted is Python). Allow it only for Projects you trust. Full shell-escape is never allowed.",
+  "settings.shellEscapeConfirm": "Allow restricted shell-escape",
 } as const;
 
 export type MessageKey = keyof typeof en;
@@ -626,4 +658,36 @@ export const es: Record<MessageKey, string> = {
   "settings.autoSave": "Guardar automáticamente",
   "settings.debounce": "Espera antes de compilar automáticamente",
   "settings.timeout": "Tiempo máximo de compilación",
+  // M4-03
+  "build.failed.TOOL_FAILED": "La compilación terminó con errores. Se conserva el último PDF válido.",
+  "build.failed.toolFailed":
+    "{tool} no pudo terminar y la compilación se detuvo. Si ni siquiera arranca, revisa las herramientas de TeX.",
+  "build.failed.toolMissing": "La compilación se detuvo: no se encontró {tool} en la distribución de TeX.",
+  "build.failed.TIMEOUT": "La compilación superó su tiempo máximo y se detuvo. Puedes ampliar el límite en Ajustes.",
+  "build.failed.ARTIFACT_INVALID": "La compilación terminó pero no generó un PDF.",
+  "build.unsafeName":
+    "No se puede compilar «{path}»: latexmk pasaría su nombre al intérprete de órdenes. Cámbiale el nombre usando letras, dígitos, espacios y . _ + = , @ ( ) - (sin empezar por -), terminado en .tex.",
+  "build.failed.INVALID_ARGUMENT":
+    "La compilación no empezó: el nombre del documento principal tiene caracteres que no se pueden pasar a latexmk de forma segura. Cámbiale el nombre.",
+  "build.latexmkrc": "Este proyecto tiene un .latexmkrc que no se ejecuta por motivos de seguridad.",
+  "build.moreInfo": "Más información",
+  "build.latexmkrcTitle": "¿Por qué no se ejecuta .latexmkrc?",
+  "build.latexmkrcBody":
+    "Un archivo .latexmkrc es un programa en Perl: ejecutarlo podría hacer cualquier cosa que pueda hacer tu cuenta de usuario. Las compilaciones siempre lo ignoran y usan la configuración del editor (motor, SyncTeX, carpeta de salida); las reglas o comandos que contenga no se aplican.",
+  "build.latexmkrcFiles": "Encontrado: {files}",
+  "build.latexmkrcOk": "Entendido",
+  "status.shellEscape": "Shell-escape restringido",
+  "status.shellEscapeHint":
+    "Las compilaciones de este proyecto pueden ejecutar los programas de la lista restringida de TeX Live (como latexminted de minted). Desactívalo en Ajustes.",
+  "close.buildTitle": "Hay una compilación en curso",
+  "close.buildBody": "Cerrar el proyecto la cancela.",
+  "close.cancelBuild": "Cancelar compilación y cerrar",
+  "close.keepEditing": "Seguir editando",
+  "settings.shellEscape": "Shell-escape restringido",
+  "settings.shellEscapeHint":
+    "Permite que las compilaciones usen la lista restringida de TeX Live (minted v3, epstopdf…). Requiere confianza.",
+  "settings.shellEscapeTitle": "¿Permitir shell-escape restringido?",
+  "settings.shellEscapeBody":
+    "Algunos programas de la lista restringida de TeX Live ejecutan código del proyecto (latexminted de minted es Python). Permítelo solo en proyectos de confianza. El shell-escape completo nunca se permite.",
+  "settings.shellEscapeConfirm": "Permitir shell-escape restringido",
 };

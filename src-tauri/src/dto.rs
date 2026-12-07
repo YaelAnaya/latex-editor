@@ -172,6 +172,7 @@ pub fn build_status_to_dto(v: &View, available: bool) -> cb::BuildStatus {
                 _ => cb::BuildResultStatus::Failed,
             },
             error_code: l.error_code.clone(),
+            failed_tool: l.failed_tool.clone(),
         }),
         available,
     }

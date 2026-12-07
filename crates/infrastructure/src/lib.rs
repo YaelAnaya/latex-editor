@@ -7,6 +7,7 @@ pub mod db;
 pub mod documents;
 pub mod folder_lock;
 pub mod folders;
+pub mod latexmk;
 pub mod lsp;
 pub mod process;
 pub mod project_fs;

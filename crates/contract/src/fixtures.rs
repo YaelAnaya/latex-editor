@@ -85,7 +85,8 @@ fn round_trips_and_writes_fixtures() {
             main_document: "tesis.tex".into(),
             engine: Engine::Pdflatex,
             status: BuildResultStatus::Failed,
-            error_code: Some("TIMEOUT".into()),
+            error_code: Some("TOOL_FAILED".into()),
+            failed_tool: Some("biber".into()),
         }),
         available: true,
     };

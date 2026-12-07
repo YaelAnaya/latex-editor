@@ -47,6 +47,6 @@ Pinned versions validated by the M0 spikes (#2–#6) and used by the product fro
 | Tool | Version | Validated in | Notes |
 |---|---|---|---|
 | TexLab (sidecar, GPL-3.0, ADR-0013) | 5.26.0 (`45c3ced`) | M0-02, M3-01 | SHA-256 pinned per target; `scripts/fetch-texlab.sh` puts it in `src-tauri/binaries/` (Tauri `externalBin`) |
-| TeX Live | 2026 (MacTeX 2026.0324) | M0-03 | latexmk 4.88, pdfTeX 1.40.29, XeTeX 0.999998, LuaHBTeX 1.24.0 |
-| biber | 2.21 | M0-03 | universal binary broken on macOS 27 `lipo`: detected as invalid (M0-05) |
+| TeX Live | 2026 (MacTeX 2026.0324) | M0-03, M4-03 | latexmk 4.88, pdfTeX 1.40.29, XeTeX 0.999998, LuaHBTeX 1.24.0; the runner's real-TeX tests (`crates/infrastructure/tests/latexmk_real.rs`) run against it locally and skip without TeX (CI) |
+| biber | 2.21 | M0-03 | universal binary broken on macOS 27 `lipo`: detected as invalid (M0-05); a Build that needs it fails with `TOOL_FAILED` naming `biber` (M4-03) |
 | SyncTeX CLI | 1.5 | M0-04 | |

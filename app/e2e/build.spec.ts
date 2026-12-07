@@ -1,7 +1,8 @@
 import { expect, type Page, test } from "@playwright/test";
 
 // M4-01 against the mock backend: save-all guard → build, Cancel while busy,
-// the Ctrl/Cmd+Enter shortcut and the blocked case. Real compilation is M4-03.
+// the Ctrl/Cmd+Enter shortcut and the blocked case; M4-03 close flow and restricted
+// shell-escape. Real compilation is tested in Rust (crates/infrastructure/tests/latexmk_real.rs).
 
 async function trackCsp(page: Page) {
   await page.addInitScript(() => {
@@ -96,4 +97,40 @@ test("build: without Trust Clean and rebuild is disabled too", async ({ page }) 
   await page.getByRole("button", { name: "Open folder" }).click();
   await page.getByRole("button", { name: "Open for editing only" }).click();
   await expect(page.getByRole("button", { name: "More build actions" })).toBeDisabled();
+});
+
+test("build: closing during a Build offers Keep editing / Cancel build and close (M4-03)", async ({ page }) => {
+  await openTrusted(page);
+  await page.getByRole("button", { name: "Build", exact: true }).click();
+  await expect(status(page)).toHaveText(/Build: (preparing…|running…)/);
+  const closeProject = async () => {
+    await page.getByRole("button", { name: /Demo/ }).click();
+    await page.getByRole("menuitem", { name: "Close project" }).click();
+  };
+  await closeProject();
+  const dialog = page.getByRole("dialog", { name: "A build is running" });
+  await dialog.getByRole("button", { name: "Keep editing" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(status(page)).toHaveText("Build: running…");
+  await closeProject();
+  await page
+    .getByRole("dialog", { name: "A build is running" })
+    .getByRole("button", { name: "Cancel build and close" })
+    .click();
+  await expect(page.getByRole("heading", { name: "Recent projects" })).toBeVisible();
+  expect(await cspViolations(page)).toEqual([]);
+});
+
+test("build: restricted shell-escape needs a second confirmation and stays in the status bar (M4-03)", async ({
+  page,
+}) => {
+  await openTrusted(page);
+  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("switch", { name: "Restricted shell-escape" }).click();
+  const confirm = page.getByRole("dialog", { name: "Allow restricted shell-escape?" });
+  await confirm.getByRole("button", { name: "Allow restricted shell-escape" }).click();
+  await expect(page.getByRole("switch", { name: "Restricted shell-escape" })).toBeChecked();
+  await page.getByRole("button", { name: "Back" }).click();
+  await expect(page.getByRole("contentinfo").getByText("Restricted shell-escape")).toBeVisible();
+  expect(await cspViolations(page)).toEqual([]);
 });

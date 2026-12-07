@@ -87,13 +87,54 @@ impl ProcessOutcome {
 
 pub type BoxFuture<'a, T> = std::pin::Pin<Box<dyn std::future::Future<Output = T> + Send + 'a>>;
 
+/// The output stream of a process.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum OutputChannel {
+    Stdout,
+    Stderr,
+}
+
+/// Receives a process's output as it arrives: raw bytes per channel, never
+/// split into lines or decoded (console encodings vary; TRD §5). Called from
+/// the supervisor's reader tasks, so it must be quick and must not block.
+pub trait OutputSink: Send + Sync {
+    fn chunk(&self, channel: OutputChannel, bytes: &[u8]);
+    /// The channel reached its byte limit: later output is dropped.
+    fn truncated(&self, _channel: OutputChannel) {}
+}
+
 /// Port: the process supervisor. Cancellation and timeout terminate the whole tree.
 pub trait ProcessRunner: Send + Sync {
+    /// Buffers the output: stdout up to `max_output_bytes`, stderr up to a quarter of it.
     fn run(
         &self,
         spec: ProcessSpec,
         cancel: Cancel,
     ) -> BoxFuture<'_, Result<ProcessOutcome, AppErrorKind>>;
+
+    /// Like [`ProcessRunner::run`] with the same per-channel limits, but the
+    /// output goes to `sink` as it arrives instead of being buffered: the
+    /// outcome's `stdout`/`stderr` stay empty and `truncated` tells whether a
+    /// limit was reached. The default buffers and forwards at the end.
+    fn run_streaming(
+        &self,
+        spec: ProcessSpec,
+        cancel: Cancel,
+        sink: std::sync::Arc<dyn OutputSink>,
+    ) -> BoxFuture<'_, Result<ProcessOutcome, AppErrorKind>> {
+        Box::pin(async move {
+            let mut o = self.run(spec, cancel).await?;
+            for (channel, text) in [
+                (OutputChannel::Stdout, std::mem::take(&mut o.stdout)),
+                (OutputChannel::Stderr, std::mem::take(&mut o.stderr)),
+            ] {
+                if !text.is_empty() {
+                    sink.chunk(channel, text.as_bytes());
+                }
+            }
+            Ok(o)
+        })
+    }
 }
 
 /// Port: per-Project Trust persistence (project.trusted + project_settings.shell_escape).
@@ -170,6 +211,8 @@ pub trait SourceReader: Send + Sync {
 
 /// Port: whether a TeX tool can be used, without running anything.
 pub trait ToolReadiness: Send + Sync {
+    /// The TeX bin directory the states refer to (absolute); `None` when there is none.
+    fn texbin(&self) -> Option<std::path::PathBuf>;
     fn state(&self, tool: &str) -> domain::toolchain::ToolState;
 }
 
@@ -220,6 +263,16 @@ pub struct BuildPlan {
     pub timeout: std::time::Duration,
     /// "Clean and rebuild": empty the output directory before compiling (M4-02).
     pub clean: bool,
+    /// The TeX tools the gate judged ready.
+    pub toolchain: BuildToolchain,
+}
+
+/// The TeX bin directory a Build runs latexmk and the engine from (absolute,
+/// the one the gate checked) and the versions the last detection reported.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct BuildToolchain {
+    pub texbin: std::path::PathBuf,
+    pub versions: ToolVersions,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -236,7 +289,9 @@ pub type BuildProgress = std::sync::Arc<dyn Fn(domain::build::Phase) + Send + Sy
 /// whole process tree and answers `Canceled`; it never holds workspace locks
 /// while compiling.
 pub trait BuildExecutor: Send + Sync {
-    /// False until a real runner is wired: requests are refused before anything starts.
+    /// False when no runner can enforce the process policy here (no runner
+    /// wired, or a platform without process-tree termination): requests are
+    /// refused before anything starts.
     fn available(&self) -> bool;
     fn execute(
         &self,
@@ -257,7 +312,8 @@ pub struct ManifestEntry {
     pub sha256: String,
 }
 
-/// Tool versions of the Build; filled by the runner (M4-03), `None` until then.
+/// Tool versions of the Build as the last toolchain detection reported them
+/// (M4-03); `None` when the tool was not detected with a version.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ToolVersions {
     pub latexmk: Option<String>,
@@ -296,7 +352,8 @@ pub struct SyncStats {
     pub skipped: usize,
     /// 1, or 2 when the Project changed during the first pass.
     pub attempts: u32,
-    /// The output directory was emptied ("Clean and rebuild").
+    /// The output directory was emptied: "Clean and rebuild", or the engine
+    /// or shell-escape mode differs from the Build that last used it.
     pub cleaned: bool,
 }
 
