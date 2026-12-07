@@ -5,6 +5,7 @@ src-tauri/gen/
 *.log
 .DS_Store
 !spikes/**/reports/*.log
+!tests/fixtures/logs/*.log
 test-results/
 playwright-report/
 # TexLab sidecar, fetched by scripts/fetch-texlab.sh
