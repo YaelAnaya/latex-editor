@@ -29,6 +29,56 @@ export interface MockSyncTexOptions {
    * did not answer in time (`TIMEOUT`).
    */
   fail?: "noSyncTex" | "toolMissing" | "timeout";
+  /**
+   * M5-04: how long each following `sync_forward`/`sync_inverse` call waits
+   * before answering (ms, consumed in order), so a test can make an older
+   * answer arrive after a newer one.
+   */
+  delays?: number[];
+  /**
+   * M5-04: page boxes answered instead of the recording's, e.g. M0-04's first
+   * crop of `cropped.tex` (`[40 80 520 760]`), where the first line lies
+   * above the visible area (finding 5).
+   */
+  pageBoxes?: PageBoxes[];
+  /**
+   * M5-04: locations `sync_inverse` adds after the recorded one, as `synctex
+   * edit` does when a point comes from several places (the chooser).
+   */
+  inverseAlso?: { path: string; line: number }[];
+  /**
+   * M5-04: what `synctex edit` answers instead of the recording, as the real
+   * CLI does on the first word of some lines (`main.tex` line 9 on
+   * `multi-file`'s `Equation~\eqref`); the round trip drops those whose line
+   * holds no box at the point.
+   */
+  editAnswer?: { path: string; line: number }[];
+  /**
+   * M5-04: the forward answer for a Project without recordings (the mock's
+   * own PDF), e.g. a box on page 17 of `% mock: pdf-pages=20`.
+   */
+  forwardBox?: SyncBox;
+}
+
+/** Pages of a PDF the mock built (`/Type /Page /Parent` per page; at least 1). */
+function mockPageCount(bytes: Uint8Array): number {
+  const text = new TextDecoder("latin1").decode(bytes);
+  return Math.max(1, text.split("/Type /Page /Parent").length - 1);
+}
+
+/** The backend's round-trip rule (`domain::synctex::holds_point`, `MAX_ROUND_TRIPS`). */
+const MAX_ROUND_TRIPS = 4;
+const ROUND_TRIP_TOLERANCE = 2;
+const ROUND_TRIP_DEPTH = 4;
+export function holdsPoint(boxes: SyncBox[], page: number, x: number, y: number): boolean {
+  return boxes.some(
+    (b) =>
+      b.page === page &&
+      x >= b.x - ROUND_TRIP_TOLERANCE &&
+      x <= b.x + b.width + ROUND_TRIP_TOLERANCE &&
+      y >= b.y - ROUND_TRIP_TOLERANCE &&
+      y <= b.y + b.height + Math.max(ROUND_TRIP_DEPTH, b.height / 2),
+  );
 }
 
 /** The most results one search returns (the backend's cap). */
@@ -214,6 +264,10 @@ export function createMockSync(host: MockSyncHost) {
     if (!a.hasSyncTex || options().fail === "noSyncTex") throw err("SYNC_UNAVAILABLE", "sync.noFile");
     if (options().fail === "toolMissing") throw err("TOOL_MISSING", "sync.toolMissing", { tool: "synctex" });
   };
+  const wait = async () => {
+    const ms = options().delays?.shift();
+    if (ms) await new Promise((r) => setTimeout(r, ms));
+  };
   const run = () => {
     if (options().fail === "timeout")
       throw { ...err("TIMEOUT", "sync.timeout", { tool: "synctex" }), retryable: true } satisfies AppError;
@@ -237,6 +291,7 @@ export function createMockSync(host: MockSyncHost) {
   const handlers: Pick<Handlers, "sync_forward" | "sync_inverse" | "artifact_page_boxes"> = {
     sync_forward: async ({ input }) => {
       probe()?.push({ command: "sync_forward", input });
+      await wait();
       needOpen(input.projectId);
       if (!index(input.line)) throw invalid("line");
       if (!validPath(input.path)) throw invalid("path");
@@ -248,6 +303,9 @@ export function createMockSync(host: MockSyncHost) {
       if (input.line > (host.text(input.path) ?? "").split("\n").length) return [];
       run();
       const rec = await recordingFor(a);
+      // No recording: the box a test asked for (a far page of a shaped mock PDF).
+      const far = options().forwardBox;
+      if (!rec && far) return [far];
       // A typeset marker line, or a line SyncTeX answers with its nearest record.
       const view =
         rec?.queries.find((q) => q.path === input.path && q.line === input.line)?.view ??
@@ -256,6 +314,7 @@ export function createMockSync(host: MockSyncHost) {
     },
     sync_inverse: async ({ input }) => {
       probe()?.push({ command: "sync_inverse", input });
+      await wait();
       needOpen(input.projectId);
       if (!index(input.page)) throw invalid("page");
       if (!coordinate(input.x)) throw invalid("x");
@@ -283,12 +342,28 @@ export function createMockSync(host: MockSyncHost) {
         }
       }
       if (!hit) return [];
-      const found: SyncLocation[] = [];
+      const edited: SyncLocation[] = [];
       for (const r of syncTexEditRecords(await recordedOutput(hit.edit))) {
         const path = mapSyncTexInput(r.input, rec.snapshotRoot, a.manifest.keys());
-        if (path && !found.some((l) => l.path === path && l.line === r.line))
-          found.push({ path, line: r.line, column: r.column });
-        if (found.length === MAX_SYNC_RESULTS) break;
+        if (path && !edited.some((l) => l.path === path && l.line === r.line))
+          edited.push({ path, line: r.line, column: r.column });
+        if (edited.length === MAX_SYNC_RESULTS) break;
+      }
+      const instead = options().editAnswer;
+      if (instead) edited.splice(0, edited.length, ...instead.map((l) => ({ ...l, column: null })));
+      // The backend's round trip (M5-04): a location is kept only when its own line's
+      // boxes hold the point (`domain::synctex::holds_point`), at most 4 checked.
+      const found: SyncLocation[] = [];
+      for (const l of edited.slice(0, MAX_ROUND_TRIPS)) {
+        const view =
+          rec.queries.find((q) => q.path === l.path && q.line === l.line)?.view ??
+          rec.probes?.find((p) => p.path === l.path && p.line === l.line)?.view;
+        const boxes = view ? syncTexViewBoxes(await recordedOutput(view)) : [];
+        if (holdsPoint(boxes, input.page, input.x, input.y)) found.push(l);
+      }
+      // Emulates an answer that came from several places and passed the round trip (the chooser).
+      for (const l of options().inverseAlso ?? []) {
+        if (found.length < MAX_SYNC_RESULTS && a.manifest.has(l.path)) found.push({ ...l, column: null });
       }
       // The best location must be unchanged on disk; alternatives in changed files are dropped.
       const first = found[0];
@@ -301,8 +376,23 @@ export function createMockSync(host: MockSyncHost) {
       needOpen(input.projectId);
       const a = artifactOf(input.projectId, input.artifactId);
       const rec = await recordingFor(a);
-      return rec ? rec.pageBoxes : [LETTER];
+      const override = options().pageBoxes;
+      if (rec && override) return override;
+      // The mock PDF: Letter pages, as many as it has (`mockPdf`).
+      return rec ? rec.pageBoxes : Array.from({ length: mockPageCount(a.bytes) }, () => LETTER);
     },
   };
+  // Every answered (or refused) call is counted, so a test can wait for answers still on their way.
+  for (const name of ["sync_forward", "sync_inverse"] as const) {
+    const inner = handlers[name] as (args: unknown) => Promise<unknown>;
+    (handlers as Record<string, (args: unknown) => Promise<unknown>>)[name] = async (args) => {
+      try {
+        return await inner(args);
+      } finally {
+        const g = globalThis as { __LATEX_EDITOR_MOCK_SYNC_DONE__?: number };
+        if (typeof g.__LATEX_EDITOR_MOCK_SYNC_DONE__ === "number") g.__LATEX_EDITOR_MOCK_SYNC_DONE__ += 1;
+      }
+    };
+  }
   return { handlers };
 }

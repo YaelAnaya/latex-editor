@@ -9,6 +9,7 @@ import { useBuildDiagnosticsStream } from "@/features/diagnostics/buildDiagnosti
 import { EditorPane } from "@/features/editor/EditorPane";
 import { useRecovery } from "@/features/editor/recoveryStore";
 import { usePdfArtifacts } from "@/features/pdf/artifactStore";
+import { useSyncWorkspace } from "@/features/pdf/SyncBar";
 import { useErrorText, useT } from "@/shared/i18n/i18n";
 import { localStore } from "@/shared/storage/localStore";
 import { Button } from "@/shared/ui/button";
@@ -129,6 +130,7 @@ function WorkspaceShell() {
   useBuildShortcut();
   useLatexmkrcCheck(projectId, mainDocument);
   usePdfArtifacts(projectId, mainDocument);
+  useSyncWorkspace(projectId);
   useBuildLogStream(projectId);
   useBuildDiagnosticsStream(projectId);
   // Tabs, panels and recovered changes come back once per opened Project.

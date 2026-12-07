@@ -234,6 +234,19 @@ pub fn inverse_locations<'a>(
     records: impl IntoIterator<Item = &'a EditRecord>,
     paths: &ProjectPaths,
 ) -> Vec<SyncLocation> {
+    inverse_candidates(records, paths)
+        .into_iter()
+        .map(|(l, _)| l)
+        .collect()
+}
+
+/// [`inverse_locations`] with the name TeX recorded for each one (the
+/// `Input:` of its first record), which the round-trip check gives back to
+/// `synctex view` ([`holds_point`]).
+pub fn inverse_candidates<'a>(
+    records: impl IntoIterator<Item = &'a EditRecord>,
+    paths: &ProjectPaths,
+) -> Vec<(SyncLocation, String)> {
     let mut seen = HashSet::new();
     let mut out = Vec::new();
     for r in records {
@@ -241,17 +254,47 @@ pub fn inverse_locations<'a>(
             continue;
         };
         if seen.insert((path.clone(), r.line)) {
-            out.push(SyncLocation {
-                path,
-                line: r.line,
-                column: r.column,
-            });
+            out.push((
+                SyncLocation {
+                    path,
+                    line: r.line,
+                    column: r.column,
+                },
+                r.input.clone(),
+            ));
             if out.len() == MAX_RESULTS {
                 break;
             }
         }
     }
     out
+}
+
+/// How far (points) a clicked point may lie outside a line box and still
+/// count as on it: left, right and above.
+pub const ROUND_TRIP_TOLERANCE: f64 = 2.0;
+/// Below the baseline the box has no depth (SyncTeX records only `H`), so a
+/// point on a descender is allowed this much, or half the box's height when
+/// that is more (large type).
+pub const ROUND_TRIP_DEPTH: f64 = 4.0;
+
+/// The inverse round-trip check (M5-04): `synctex edit` can name a source
+/// line that the clicked point does not belong to. It combines the file of
+/// the enclosing line box with the line of the nearest child node, so a
+/// point on the first ~20 pt of some lines (`Equation~\eqref{…}` after a
+/// display under hyperref, in the `multi-file` fixture) is answered with
+/// `main.tex` line 9 (`\title{…}`). A location is kept only when `synctex
+/// view` of that line gives a box on the same page holding the point
+/// (within [`ROUND_TRIP_TOLERANCE`], [`ROUND_TRIP_DEPTH`] below the baseline).
+pub fn holds_point(boxes: &[SyncBox], page: u32, x: f64, y: f64) -> bool {
+    boxes.iter().any(|b| {
+        let below = ROUND_TRIP_DEPTH.max(b.height / 2.0);
+        b.page == page
+            && x >= b.x - ROUND_TRIP_TOLERANCE
+            && x <= b.x + b.width + ROUND_TRIP_TOLERANCE
+            && y >= b.y - ROUND_TRIP_TOLERANCE
+            && y <= b.y + b.height + below
+    })
 }
 
 /// Resolves `.` and `..` in an absolute `/`-separated path without touching

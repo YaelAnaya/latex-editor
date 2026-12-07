@@ -418,7 +418,8 @@ impl SyncService {
     }
 
     /// PDF point (one-based page, SyncTeX space) → Project locations, best
-    /// first. Only manifest files of the Artifact's snapshot are returned;
+    /// first, each confirmed by a forward round trip (its line's boxes hold
+    /// the point, [`uc::confirm_inverse`]). Only manifest files of the Artifact's snapshot are returned;
     /// the best one must be unchanged on disk (`STALE_VERSION` otherwise)
     /// and alternatives in changed files are dropped.
     pub async fn inverse(
@@ -438,10 +439,22 @@ impl SyncService {
         let args = uc::edit_args(page, x, y, &t.files.pdf)?;
         let out = self.run(uc::spec(&t.tool, args, &t.files.dir)).await?;
         let text = domain::synctex::whole_lines(&out.stdout, out.truncated);
-        let found = domain::synctex::inverse_locations(
+        let candidates = domain::synctex::inverse_candidates(
             &domain::synctex::parse_edit(text).records,
             &t.mapping.paths,
         );
+        // `synctex edit` can name a line the point does not belong to: keep
+        // only those whose own boxes hold the point (M5-04 round trip).
+        let found = uc::confirm_inverse(
+            self.runner.as_ref(),
+            &t.tool,
+            &t.files,
+            candidates,
+            page,
+            x,
+            y,
+        )
+        .await?;
         if found.is_empty() {
             return Ok(found);
         }

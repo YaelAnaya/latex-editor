@@ -2,6 +2,8 @@ import {
   ChevronDown,
   ChevronUp,
   Download,
+  FileCode,
+  LocateFixed,
   MoveHorizontal,
   RectangleVertical,
   Search,
@@ -29,6 +31,18 @@ export interface PdfToolbarProps {
   onExport(): void;
   failed: boolean;
   outOfDate: boolean;
+  /**
+   * SyncTeX (M5-04): forward from the editor's cursor and inverse from the
+   * start of the PDF's text selection. `syncOff` names the element that says
+   * why they are unavailable (`aria-describedby`), when they are.
+   */
+  onShowInPdf(from: HTMLElement): void;
+  onGoToSource(from: HTMLElement): void;
+  syncOff: string | null;
+  /** `aria-keyshortcuts` of the forward action. */
+  forwardKeys: string;
+  /** The same, as shown in its tooltip. */
+  forwardShortcut: string;
 }
 
 /**
@@ -230,6 +244,27 @@ export function PdfToolbar(p: PdfToolbarProps) {
       </Tool>
       <Tool data-roving="" label={t("pdf.export")} off={!p.canExport} onClick={p.onExport}>
         <Download aria-hidden />
+      </Tool>
+      <span className="mx-1 h-5 w-px bg-border" aria-hidden />
+      <Tool
+        data-roving=""
+        label={t("sync.showInPdf")}
+        aria-keyshortcuts={p.forwardKeys}
+        shortcut={p.forwardShortcut}
+        aria-describedby={p.syncOff ?? undefined}
+        off={none || p.syncOff !== null}
+        onClick={() => p.onShowInPdf(document.activeElement as HTMLElement)}
+      >
+        <LocateFixed aria-hidden />
+      </Tool>
+      <Tool
+        data-roving=""
+        label={t("sync.goToSource")}
+        aria-describedby={p.syncOff ?? undefined}
+        off={none || p.syncOff !== null}
+        onClick={() => p.onGoToSource(document.activeElement as HTMLElement)}
+      >
+        <FileCode aria-hidden />
       </Tool>
       {(p.failed || p.outOfDate) && (
         <span className="ml-auto flex items-center gap-1 pr-1">

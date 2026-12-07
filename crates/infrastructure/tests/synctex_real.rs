@@ -206,6 +206,27 @@ impl Real {
 
     /// Builds `main` with `engine` and returns its candidate.
     async fn build(&self, main: &str, engine: Engine) -> ArtifactRecord {
+        let (id, last) = self.run_build(main, engine).await;
+        assert_eq!(
+            last.status,
+            domain::build::Status::Succeeded,
+            "{main} ({engine:?}): {:?}",
+            last.error_code
+        );
+        let a = self.repo.by_build(&self.project, &id).unwrap().unwrap();
+        assert!(
+            a.synctex_key.is_some(),
+            "{main} ({engine:?}) has a SyncTeX file"
+        );
+        a
+    }
+
+    /// Runs one manual Build of `main` to its end: its id and how it ended.
+    async fn run_build(
+        &self,
+        main: &str,
+        engine: Engine,
+    ) -> (String, application::build::Finished) {
         let plan = BuildPlan {
             project_id: self.project.clone(),
             project_root: self.root.clone(),
@@ -228,19 +249,7 @@ impl Real {
             }
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
-        let last = last.expect("the Build ended");
-        assert_eq!(
-            last.status,
-            domain::build::Status::Succeeded,
-            "{main} ({engine:?}): {:?}",
-            last.error_code
-        );
-        let a = self.repo.by_build(&self.project, &id).unwrap().unwrap();
-        assert!(
-            a.synctex_key.is_some(),
-            "{main} ({engine:?}) has a SyncTeX file"
-        );
-        a
+        (id, last.expect("the Build ended"))
     }
 
     fn promote(&self, a: &ArtifactRecord) {
@@ -546,6 +555,148 @@ async fn the_stale_guard_is_per_file() {
         9,
     )
     .await;
+}
+
+/// The M5 phase gate's backend half (M5-04) on the `multi-file` fixture with
+/// real TeX: edit a chapter, Build, forward to the edited line; an error in
+/// `chapters/method.tex` fails the Build and the previous PDF stays the Last
+/// Good Artifact; forward on the changed file is refused as a different
+/// revision while the unchanged chapter still navigates; fix, Build, and the
+/// inverse search at the line box's centre returns to the source line. (The
+/// first word of `method.tex` line 9 is not used: `Equation~\eqref{…}` under
+/// hyperref answers `main.tex` there.) The app half (viewer, banner, editor) is the
+/// Playwright phase gate in `app/e2e/synctex.spec.ts` and the manual run.
+#[tokio::test(flavor = "multi_thread")]
+async fn phase_gate_edit_build_sync_fail_keep_last_good_fix() {
+    let Some(r) = Real::new(Some("multi-file"), "Fase M5 ñ").await else {
+        return;
+    };
+    let main = "main.tex";
+    let intro = r.root.join("chapters/intro.tex");
+    let method = r.root.join("chapters/method.tex");
+    let a1 = r.build(main, Engine::Pdflatex).await;
+    r.promote(&a1);
+
+    // Edit a chapter (line 4 keeps its number) and build: forward reaches the edited line.
+    let text = std::fs::read_to_string(&intro).unwrap();
+    let edited: Vec<String> = text
+        .lines()
+        .enumerate()
+        .map(|(i, l)| {
+            if i == 3 {
+                format!("{l} The phase gate edited this sentence.")
+            } else {
+                l.to_owned()
+            }
+        })
+        .collect();
+    std::fs::write(&intro, edited.join("\n") + "\n").unwrap();
+    let a2 = r.build(main, Engine::Pdflatex).await;
+    r.promote(&a2);
+    assert_eq!(
+        r.repo.last_good(&r.project, main).unwrap().map(|a| a.id),
+        Some(a2.id.clone())
+    );
+    // The edited intro line is the old intro line on a2 and not refused (it is what a2 compiled).
+    r.round_trip(&a2, "gate: edited line", "chapters/intro.tex", 4)
+        .await;
+    // a1 compiled the old intro: refused there.
+    assert_eq!(
+        stale(r.forward(&a1, "chapters/intro.tex", 4).await),
+        ("chapters/intro.tex".into(), Freshness::DiskChanged)
+    );
+
+    // An error in the method chapter: the Build fails and publishes nothing.
+    let good = std::fs::read(&method).unwrap();
+    std::fs::write(
+        &method,
+        [good.as_slice(), b"\\thisMacroDoesNotExist{}\n"].concat(),
+    )
+    .unwrap();
+    let (failed_id, failed) = r.run_build(main, Engine::Pdflatex).await;
+    assert_eq!(failed.status, domain::build::Status::Failed, "{failed:?}");
+    assert!(r.repo.by_build(&r.project, &failed_id).unwrap().is_none());
+    // The previous PDF stays the Last Good Artifact and still answers.
+    assert_eq!(
+        r.repo.last_good(&r.project, main).unwrap().map(|a| a.id),
+        Some(a2.id.clone())
+    );
+    // The changed file is a different revision both ways; the unchanged chapter navigates.
+    let m = r.forward(&a2, "chapters/method.tex", 9).await;
+    assert_eq!(
+        stale(m),
+        ("chapters/method.tex".into(), Freshness::DiskChanged)
+    );
+    r.round_trip(&a2, "gate: unchanged chapter", "chapters/intro.tex", 4)
+        .await;
+
+    // Fix and build: the inverse search returns to the source line.
+    std::fs::write(&method, &good).unwrap();
+    let a3 = r.build(main, Engine::Pdflatex).await;
+    r.promote(&a3);
+    let b = r
+        .round_trip(&a3, "gate: after the fix", "chapters/method.tex", 9)
+        .await;
+    r.round_trip(&a3, "gate: after the fix", "chapters/intro.tex", 4)
+        .await;
+    // On the first word ("Equation"), where `synctex edit` alone answers
+    // main.tex line 9: the round trip leaves the right line or nothing.
+    let first = r
+        .inverse(&a3, b.page, b.x + 4.0, centre(&b).1)
+        .await
+        .unwrap();
+    assert!(
+        first.is_empty() || first[0] == loc("chapters/method.tex", 9),
+        "gate: first word gave {first:?}"
+    );
+}
+
+fn loc(path: &str, line: u32) -> domain::synctex::SyncLocation {
+    domain::synctex::SyncLocation {
+        path: path.into(),
+        line,
+        column: None,
+    }
+}
+
+/// M5-04 review finding: on `multi-file` (pdfLaTeX), `synctex edit` on the
+/// first ~20 pt of `chapters/method.tex` line 9 (`Equation~\eqref{…}` after a
+/// display, hyperref) answers `main.tex` line 9 (`\title{…}`), a line that is
+/// not typeset there: the CLI pairs the enclosing line box's file with the
+/// nearest child's line. The round trip (`confirm_inverse`) never returns
+/// it: each point along that line gives method.tex line 9 or nothing, and
+/// the rest of the line still answers exactly.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_inverse_round_trip_drops_a_line_the_point_is_not_on() {
+    let Some(r) = Real::new(Some("multi-file"), "round trip").await else {
+        return;
+    };
+    let a = r.build("main.tex", Engine::Pdflatex).await;
+    let b = r.forward(&a, "chapters/method.tex", 9).await.unwrap()[0];
+    let y = centre(&b).1;
+    let mut empty = 0;
+    let mut exact = 0;
+    let mut x = b.x + 0.5;
+    while x < b.x + b.width {
+        let found = r.inverse(&a, b.page, x, y).await.unwrap();
+        assert!(
+            !found.iter().any(|l| l.path == "main.tex"),
+            "x {x:.1}: {found:?}"
+        );
+        match found.first() {
+            None => empty += 1,
+            Some(l) => {
+                assert_eq!(*l, loc("chapters/method.tex", 9), "x {x:.1}");
+                exact += 1;
+            }
+        }
+        x += 2.0;
+    }
+    println!("PROBE round trip along method.tex:9: {exact} exact, {empty} empty");
+    assert!(
+        exact > empty,
+        "most of the line still answers ({exact} / {empty})"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]

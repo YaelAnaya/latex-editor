@@ -2,13 +2,17 @@
 // references, hover and back/forward (every shortcut has a menu item, UX brief
 // §5), and the inline notice for navigation that can't happen (no result, a
 // destination outside the Project shown as a plain path, a failed request).
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
+import { useArtifacts } from "@/features/pdf/artifactStore";
+import { FORWARD_SHORTCUT, useSyncUnavailable } from "@/features/pdf/SyncBar";
+import { syncForward } from "@/features/pdf/sync";
 import { useT } from "@/shared/i18n/i18n";
 import { Button } from "@/shared/ui/button";
 import {
   ContextMenu,
   ContextMenuContent,
   ContextMenuItem,
+  ContextMenuLabel,
   ContextMenuSeparator,
   ContextMenuShortcut,
   ContextMenuTrigger,
@@ -68,6 +72,10 @@ export function EditorNavigation({ children }: { children: React.ReactElement })
   const canBack = useNavHistory((s) => s.back.length > 0);
   const canForward = useNavHistory((s) => s.forward.length > 0);
   const [enabled, setEnabled] = useState({ definition: false, references: false, hover: false });
+  // M5-04: forward SyncTeX ("Show in PDF"), unavailable without a PDF or without SyncTeX data.
+  const hasPdf = useArtifacts((s) => !!s.status?.lastGood);
+  const syncOff = useSyncUnavailable();
+  const syncOffId = useId();
   const rightClick = useRef(false);
   const run = (f: (v: NonNullable<ReturnType<typeof paneView>>) => unknown) => () => {
     const v = paneView();
@@ -114,6 +122,20 @@ export function EditorNavigation({ children }: { children: React.ReactElement })
             {t("nav.showHover")}
             <ContextMenuShortcut>{shortcuts.hover}</ContextMenuShortcut>
           </ContextMenuItem>
+          <ContextMenuSeparator />
+          <ContextMenuItem
+            disabled={!hasPdf || syncOff !== null}
+            aria-describedby={syncOff ? syncOffId : undefined}
+            onSelect={() => void syncForward(paneView()?.contentDOM ?? null)}
+          >
+            {t("sync.showInPdf")}
+            <ContextMenuShortcut>{FORWARD_SHORTCUT}</ContextMenuShortcut>
+          </ContextMenuItem>
+          {syncOff && (
+            <ContextMenuLabel id={syncOffId} className="max-w-64 text-xs font-normal text-muted-foreground">
+              {t(syncOff === "noSyncTex" ? "sync.noFile" : "sync.userUnit")}
+            </ContextMenuLabel>
+          )}
           <ContextMenuSeparator />
           <ContextMenuItem disabled={!canBack} onSelect={() => void goBack()}>
             {t("nav.back")}
