@@ -1,4 +1,4 @@
-import { BuildStatusItem, EngineItem } from "@/features/build/BuildControls";
+import { BuildStatusItem, EngineItem, ShellEscapeItem } from "@/features/build/BuildControls";
 import { ProblemsCount, ProblemsPanel } from "@/features/diagnostics/ProblemsPanel";
 import { useEditorStatus } from "@/features/editor/statusStore";
 import { Explorer } from "@/features/explorer/Explorer";
@@ -101,6 +101,7 @@ export function StatusBar() {
       {st.encoding && <span>{st.readOnly ? `${st.encoding} · ${t("status.readOnly")}` : st.encoding}</span>}
       {st.eol && <span>{st.eol}</span>}
       <BuildStatusItem />
+      <ShellEscapeItem />
     </footer>
   );
 }

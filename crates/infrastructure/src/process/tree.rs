@@ -73,8 +73,9 @@ fn children(_pid: i32) -> Vec<i32> {
     Vec::new()
 }
 
+/// Every live descendant of `root` (a moment's listing; nothing is stopped).
 #[cfg(unix)]
-fn descendants(root: i32) -> Vec<i32> {
+pub fn descendants(root: i32) -> Vec<i32> {
     let mut seen = Vec::new();
     let mut stack = vec![root];
     while let Some(p) = stack.pop() {
@@ -123,6 +124,10 @@ pub fn signal_all(leader: i32, snapshot: &[i32], sig: Signal) {
 #[cfg(not(unix))]
 pub fn alive(_pid: i32) -> bool {
     false
+}
+#[cfg(not(unix))]
+pub fn descendants(_root: i32) -> Vec<i32> {
+    Vec::new()
 }
 #[cfg(not(unix))]
 pub fn freeze_and_snapshot(_leader: i32) -> Vec<i32> {

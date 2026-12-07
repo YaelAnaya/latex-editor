@@ -1,5 +1,5 @@
 import { ArrowLeft } from "lucide-react";
-import { useId } from "react";
+import { useId, useState } from "react";
 import { ENGINE_LABELS } from "@/features/build/BuildControls";
 import { useErrorText, useT } from "@/shared/i18n/i18n";
 import type { MessageKey } from "@/shared/i18n/messages";
@@ -13,6 +13,7 @@ import {
 } from "@/shared/settings/settingsStore";
 import { Button } from "@/shared/ui/button";
 import { Choice } from "@/shared/ui/choice";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/shared/ui/dialog";
 import { Label } from "@/shared/ui/label";
 import { Slider } from "@/shared/ui/slider";
 import { Switch } from "@/shared/ui/switch";
@@ -40,7 +41,56 @@ function Row({ label, htmlFor, children }: { label: string; htmlFor?: string; ch
   );
 }
 
-/** Project-scoped Build settings (M4-01); restricted shell-escape stays with Trust. */
+/**
+ * Restricted shell-escape (ADR-0015): a Trust capability, so it needs Trust,
+ * and turning it on asks a second confirmation first.
+ */
+function RestrictedShellEscape() {
+  const t = useT();
+  const id = useId();
+  const [confirming, setConfirming] = useState(false);
+  const caps = useWorkspace((s) => s.current?.capabilities);
+  const set = useWorkspace((s) => s.setRestrictedShellEscape);
+  return (
+    <>
+      <div className="flex items-center justify-between gap-4">
+        <div>
+          <Label htmlFor={id}>{t("settings.shellEscape")}</Label>
+          <p className="text-xs text-muted-foreground">{t("settings.shellEscapeHint")}</p>
+        </div>
+        <Switch
+          id={id}
+          checked={caps?.shellEscape === "restricted"}
+          disabled={!caps?.build}
+          onCheckedChange={(on) => (on ? setConfirming(true) : void set(false))}
+        />
+      </div>
+      <Dialog open={confirming} onOpenChange={setConfirming}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t("settings.shellEscapeTitle")}</DialogTitle>
+            <DialogDescription>{t("settings.shellEscapeBody")}</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setConfirming(false)}>
+              {t("common.cancel")}
+            </Button>
+            <Button
+              onClick={() => {
+                setConfirming(false);
+                void set(true);
+              }}
+            >
+              {t("settings.shellEscapeConfirm")}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
+
+/** Project-scoped Build settings (M4-01) and restricted shell-escape (M4-03). */
 function ProjectBuildSettings() {
   const t = useT();
   const current = useWorkspace((s) => s.current);
@@ -88,6 +138,7 @@ function ProjectBuildSettings() {
           <output className="w-16 text-right whitespace-nowrap tabular-nums">{s.timeoutSeconds} s</output>
         </div>
       </Row>
+      <RestrictedShellEscape />
     </>
   );
 }

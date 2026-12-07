@@ -1,7 +1,8 @@
 //! Build commands and the per-Workspace Build scheduler (M4-01, ADR-05). The
 //! scheduler starts with the Workspace and closes with it; closing cancels the
-//! active Build and drops the queue. Until the runner exists (M4-03) the
-//! executor is unavailable: requests are refused before anything starts.
+//! active Build and drops the queue, and the close waits (bounded) until the
+//! canceled Build's process tree is gone (M4-03). Builds run through the
+//! snapshot store and the latexmk runner (`SnapshotExecutor`).
 
 use crate::{AppState, dto, errors};
 use application::build::{self as build_uc, Disposition, Gate, RequestDeps, RequestError};
@@ -19,7 +20,12 @@ use infrastructure::build::{BuildService, BuildServiceConfig, BuildSink};
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, MutexGuard};
+use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager, State};
+
+/// How long closing waits for a canceled Build to stop: the supervisor's
+/// SIGTERM → SIGKILL grace is 2 s.
+pub(crate) const STOP_WAIT: Duration = Duration::from_secs(5);
 
 /// The open Workspace's Build scheduler.
 pub(crate) struct BuildSlot {
@@ -93,17 +99,82 @@ pub(crate) fn start(app: &AppHandle, id: &ProjectId, generation: u32) {
         generation,
         service,
     });
-}
-
-fn stop_slot(state: &AppState) {
-    if let Some(s) = slot(state).take() {
-        s.service.close();
+    // The gate judges tools by the last detection of the TeX bin directory
+    // (which also gives the versions recorded in the manifest): detect in the
+    // background if that hasn't happened for the current directory yet.
+    if !detected_here(&state) {
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            crate::ensure_detected(&app.state::<AppState>()).await;
+        });
     }
 }
 
-/// The Workspace closed or another Project opened (also after Locate).
+/// The last detection probed the current TeX bin directory.
+pub(crate) fn detected_here(state: &AppState) -> bool {
+    Readiness::of(state).detected_here
+}
+
+/// Runs `detect` unless `fresh()` already holds, one at a time: a caller that
+/// arrives while a detection runs waits for it, then finds it fresh.
+pub(crate) async fn detect_once<Fut: std::future::Future<Output = ()>>(
+    lock: &tokio::sync::Mutex<()>,
+    fresh: impl Fn() -> bool,
+    detect: impl FnOnce() -> Fut,
+) {
+    let _one = lock.lock().await;
+    if !fresh() {
+        detect().await;
+    }
+}
+
+/// How long a Build request waits for a detection in flight before judging
+/// the tools by their presence (versions unknown).
+const DETECT_WAIT: Duration = Duration::from_secs(20);
+
+/// Closes the open Workspace's scheduler and keeps it with the others still
+/// stopping (dropping the ones that are done).
+fn stop_slot(state: &AppState) {
+    let closed = slot(state).take().map(|s| s.service);
+    let mut stopping = state.stopping.lock().unwrap_or_else(|p| p.into_inner());
+    stopping.retain(|s| !s.is_idle());
+    if let Some(service) = closed {
+        service.close();
+        stopping.push(service);
+    }
+}
+
+/// Another Project opened (also after Locate): the old scheduler is closed;
+/// its canceled Build stops in the background (a Build of the same Project
+/// waits for it in the executor, and close/exit wait for it too).
 pub(crate) fn stop(app: &AppHandle) {
     stop_slot(&app.state::<AppState>());
+}
+
+/// The Workspace closes or the app exits: cancels the active Build and waits,
+/// at most `limit`, until every canceled Build (this Workspace's and earlier
+/// ones still stopping) has had its process tree stopped.
+pub(crate) async fn stop_and_wait(app: &AppHandle, limit: Duration) {
+    let state = app.state::<AppState>();
+    stop_slot(&state);
+    let services: Vec<BuildService> = state
+        .stopping
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .clone();
+    let all = async {
+        for s in &services {
+            s.wait_idle().await;
+        }
+    };
+    if tokio::time::timeout(limit, all).await.is_err() {
+        eprintln!("build: a canceled Build was still stopping when the Workspace closed");
+    }
+    state
+        .stopping
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .retain(|s| !s.is_idle());
 }
 
 /// Trust was revoked: cancel the active Build and clear the queue.
@@ -135,6 +206,8 @@ fn service_for(state: &AppState, id: &ProjectId, generation: u32) -> Option<Buil
 struct Readiness {
     dir: Option<PathBuf>,
     detected: Vec<(String, ToolState)>,
+    /// The last detection probed this directory.
+    detected_here: bool,
 }
 
 impl Readiness {
@@ -148,13 +221,20 @@ impl Readiness {
             .unwrap_or_else(|p| p.into_inner())
             .as_ref()
             .filter(|(d, _)| *d == dir)
-            .map(|(_, tools)| tools.clone())
-            .unwrap_or_default();
-        Self { dir, detected }
+            .map(|(_, tools)| tools.clone());
+        Self {
+            dir,
+            detected_here: detected.is_some(),
+            detected: detected.unwrap_or_default(),
+        }
     }
 }
 
 impl ToolReadiness for Readiness {
+    fn texbin(&self) -> Option<PathBuf> {
+        self.dir.clone().filter(|d| d.is_absolute())
+    }
+
     fn state(&self, tool: &str) -> ToolState {
         if let Some((_, s)) = self.detected.iter().find(|(t, _)| t == tool) {
             return s.clone();
@@ -205,6 +285,23 @@ pub fn request_error(e: RequestError) -> AppError {
             AppError::new(ErrorCode::InvalidArgument, "error.invalidArgument")
                 .detail("field", DetailValue::Text("activePath".into()))
         }
+        RequestError::UnsafeMainDocument { path, reason } => {
+            use application::latexmk::UnsafeName;
+            let reason_text = match reason {
+                UnsafeName::Folder => "folder",
+                UnsafeName::Character(_) => "character",
+                UnsafeName::LeadingDash => "leadingDash",
+                UnsafeName::NotTex => "notTex",
+            };
+            let e = AppError::new(ErrorCode::InvalidArgument, "build.unsafeName")
+                .detail("field", DetailValue::Text("mainDocument".into()))
+                .detail("path", DetailValue::Text(path))
+                .detail("reason", DetailValue::Text(reason_text.into()));
+            match reason {
+                UnsafeName::Character(c) => e.detail("character", DetailValue::Text(c.into())),
+                _ => e,
+            }
+        }
         RequestError::Storage(k) => errors::to_app_error(k),
     }
 }
@@ -219,8 +316,8 @@ fn workspace_closed() -> AppError {
 /// already saved every buffer. `clean` ("Clean and rebuild", manual only)
 /// empties the output directory in the Build's preparing phase (M4-02).
 #[tauri::command]
-pub fn build_request(
-    state: State<AppState>,
+pub async fn build_request(
+    state: State<'_, AppState>,
     input: serde_json::Value,
 ) -> Result<BuildRequestOutcome, AppError> {
     let input: BuildRequest = errors::parse_payload(input, "input", 8192)?;
@@ -240,6 +337,14 @@ pub fn build_request(
         );
     }
     let (id, generation, root, _) = crate::lsp_cmds::open_workspace(&state, &input.project_id)?;
+    // Judge the tools by a finished detection (it also gives the versions for
+    // the manifest), waiting for one in flight; bounded, then by presence.
+    if tokio::time::timeout(DETECT_WAIT, crate::ensure_detected(&state))
+        .await
+        .is_err()
+    {
+        eprintln!("build: toolchain detection is taking long; judging tools by presence");
+    }
     let tools = Readiness::of(&state);
     let available = state.build_executor.available();
     let gate = build_uc::prepare(
@@ -376,6 +481,17 @@ mod tests {
             request_error(RequestError::Unavailable).code,
             ErrorCode::ToolMissing
         );
+        let e = request_error(RequestError::UnsafeMainDocument {
+            path: "b`x`.tex".into(),
+            reason: application::latexmk::UnsafeName::Character('`'),
+        });
+        assert_eq!(
+            (e.code, e.message_key.as_str()),
+            (ErrorCode::InvalidArgument, "build.unsafeName")
+        );
+        let d = e.details.unwrap();
+        assert_eq!(d.get("path"), Some(&DetailValue::Text("b`x`.tex".into())));
+        assert_eq!(d.get("character"), Some(&DetailValue::Text("`".into())));
     }
 
     #[test]
@@ -387,19 +503,48 @@ mod tests {
         assert!(!trust_change_cancels(C::EnableRestrictedShellEscape, true));
     }
 
+    #[tokio::test]
+    async fn concurrent_requests_share_one_detection_and_wait_for_it() {
+        use std::sync::atomic::{AtomicBool, AtomicUsize};
+        let lock = tokio::sync::Mutex::new(());
+        let done = AtomicBool::new(false);
+        let runs = AtomicUsize::new(0);
+        let detect = || async {
+            runs.fetch_add(1, Ordering::SeqCst);
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            done.store(true, Ordering::SeqCst);
+        };
+        let fresh = || done.load(Ordering::SeqCst);
+        // The Workspace's background detection and a Build request at once:
+        // the request returns only after the detection, which runs once.
+        let (a, b) = (detect_once(&lock, fresh, detect), async {
+            detect_once(&lock, fresh, detect).await;
+            done.load(Ordering::SeqCst)
+        });
+        let ((), saw_detection) = tokio::join!(a, b);
+        assert!(saw_detection);
+        assert_eq!(runs.load(Ordering::SeqCst), 1);
+        detect_once(&lock, fresh, detect).await;
+        assert_eq!(runs.load(Ordering::SeqCst), 1, "fresh: not detected again");
+    }
+
     #[test]
     fn readiness_prefers_the_last_detection_of_the_same_directory() {
         let tmp = std::env::temp_dir();
         let r = Readiness {
             dir: Some(tmp.clone()),
             detected: vec![("latexmk".into(), ToolState::Missing)],
+            detected_here: true,
         };
         assert_eq!(r.state("latexmk"), ToolState::Missing);
         assert_eq!(r.state("surely-not-a-tool-xyz"), ToolState::Missing);
+        assert_eq!(r.texbin(), Some(tmp.clone()));
         let none = Readiness {
             dir: None,
             detected: vec![],
+            detected_here: false,
         };
         assert_eq!(none.state("pdflatex"), ToolState::Missing);
+        assert_eq!(none.texbin(), None);
     }
 }

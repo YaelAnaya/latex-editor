@@ -4,6 +4,7 @@
 pub mod app_info;
 pub mod build;
 pub mod error;
+pub mod latexmk;
 pub mod ports;
 pub mod settings;
 pub mod toolchain;

@@ -42,7 +42,8 @@
       "last": {
         "buildId": "11111111-1b2a-4c5d-8e9f-0a1b2c3d4e5f",
         "engine": "pdflatex",
-        "errorCode": "TIMEOUT",
+        "errorCode": "TOOL_FAILED",
+        "failedTool": "biber",
         "mainDocument": "tesis.tex",
         "status": "failed",
         "trigger": "auto"
@@ -64,7 +65,8 @@
       "last": {
         "buildId": "11111111-1b2a-4c5d-8e9f-0a1b2c3d4e5f",
         "engine": "pdflatex",
-        "errorCode": "TIMEOUT",
+        "errorCode": "TOOL_FAILED",
+        "failedTool": "biber",
         "mainDocument": "tesis.tex",
         "status": "failed",
         "trigger": "auto"

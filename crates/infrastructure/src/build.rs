@@ -51,6 +51,8 @@ struct Inner {
     cfg: BuildServiceConfig,
     core: Mutex<Core>,
     wake: Notify,
+    /// Signalled whenever an executor finishes.
+    ended: Notify,
     epoch: Instant,
 }
 
@@ -71,6 +73,7 @@ impl BuildService {
             }),
             cfg,
             wake: Notify::new(),
+            ended: Notify::new(),
             epoch: Instant::now(),
         });
         runtime.spawn(timer(inner.clone()));
@@ -129,6 +132,25 @@ impl BuildService {
         drop(core);
         i.wake.notify_one();
     }
+
+    /// No executor of this service is running.
+    pub fn is_idle(&self) -> bool {
+        self.inner.lock().cancels.is_empty()
+    }
+
+    /// Resolves once no executor is running: after `close` (or a cancel), the
+    /// canceled Build's process tree has been stopped. Bound it with a timeout.
+    pub async fn wait_idle(&self) {
+        loop {
+            let ended = self.inner.ended.notified();
+            tokio::pin!(ended);
+            ended.as_mut().enable();
+            if self.inner.lock().cancels.is_empty() {
+                return;
+            }
+            ended.await;
+        }
+    }
 }
 
 impl Inner {
@@ -157,6 +179,7 @@ impl Inner {
     fn finished(self: &Arc<Self>, build_id: &str, outcome: Outcome) {
         let mut core = self.lock();
         core.cancels.remove(build_id);
+        self.ended.notify_waiters();
         let fx = core.scheduler.finished(
             build_id,
             outcome,
@@ -242,9 +265,7 @@ impl Inner {
                 Ok(o) => o,
                 Err(e) => {
                     eprintln!("build: the executor stopped unexpectedly: {e}");
-                    Outcome::Failed {
-                        error_code: "INTERNAL".into(),
-                    }
+                    Outcome::failed("INTERNAL")
                 }
             };
             inner.finished(&id, outcome);
@@ -276,8 +297,8 @@ async fn timer(inner: Arc<Inner>) {
     }
 }
 
-/// The executor until the snapshot (M4-02) and latexmk runner (M4-03) exist:
-/// requests are refused before reaching it, and it never spawns anything.
+/// An executor that never runs anything (tests, and platforms with no runner):
+/// requests are refused before reaching it.
 pub struct UnavailableExecutor;
 
 impl BuildExecutor for UnavailableExecutor {
@@ -286,23 +307,82 @@ impl BuildExecutor for UnavailableExecutor {
     }
 
     fn execute(&self, _: BuildJob, _: Cancel, _: BuildProgress) -> BoxFuture<'_, Outcome> {
-        Box::pin(async {
-            Outcome::Failed {
-                error_code: "TOOL_MISSING".into(),
-            }
-        })
+        Box::pin(async { Outcome::failed("TOOL_MISSING") })
     }
 }
 
-/// The executor that M4-03 completes: the `preparing` phase syncs the
-/// snapshot (M4-02) off the async runtime, under the workspace operation lock;
-/// the lock is released before the runner (latexmk, M4-03) compiles the
-/// frozen copy. Available only when the runner is. The manifest of a Build
-/// that fails or is canceled is discarded and `build.manifest_key` cleared.
+/// The app's executor: the `preparing` phase syncs the snapshot (M4-02) off
+/// the async runtime, under the workspace operation lock; the lock is released
+/// before the runner (latexmk, M4-03) compiles the frozen copy. Available
+/// only when the runner is. The manifest of a Build that fails or is canceled
+/// is discarded and `build.manifest_key` cleared.
+///
+/// Builds of one Project never overlap, even across Workspace instances: a
+/// Build waits (cancellably) until the previous one of the same Project has
+/// ended, i.e. its process tree is gone, before it touches the snapshot. One
+/// Workspace runs one Build at a time anyway; this covers a reopen or Locate
+/// while a canceled Build is still stopping (they share the cache). It is a
+/// Build-to-Build wait, never the workspace operation lock: editing and saving
+/// are not blocked by it.
 pub struct SnapshotExecutor {
     snapshots: Arc<dyn Snapshotter>,
     runner: Arc<dyn BuildRunner>,
     repo: Arc<dyn BuildRepository>,
+    building: Arc<Building>,
+}
+
+/// The Projects with a Build in this executor.
+#[derive(Default)]
+struct Building {
+    projects: Mutex<std::collections::HashSet<String>>,
+    freed: Notify,
+}
+
+/// Ends the Project's turn when dropped.
+struct Turn {
+    building: Arc<Building>,
+    project: String,
+}
+
+impl Drop for Turn {
+    fn drop(&mut self) {
+        self.building
+            .projects
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .remove(&self.project);
+        self.building.freed.notify_waiters();
+    }
+}
+
+impl Building {
+    /// Waits for the Project's turn; `None` if canceled meanwhile.
+    async fn turn(self: &Arc<Self>, project: &str, cancel: &Cancel) -> Option<Turn> {
+        loop {
+            let freed = self.freed.notified();
+            tokio::pin!(freed);
+            freed.as_mut().enable();
+            if self
+                .projects
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .insert(project.to_owned())
+            {
+                return Some(Turn {
+                    building: self.clone(),
+                    project: project.to_owned(),
+                });
+            }
+            if cancel.is_cancelled() {
+                return None;
+            }
+            // Cancellation is a flag: look again now and then.
+            tokio::select! {
+                () = &mut freed => {}
+                () = tokio::time::sleep(Duration::from_millis(50)) => {}
+            }
+        }
+    }
 }
 
 impl SnapshotExecutor {
@@ -315,6 +395,7 @@ impl SnapshotExecutor {
             snapshots,
             runner,
             repo,
+            building: Arc::default(),
         }
     }
 }
@@ -331,6 +412,13 @@ impl BuildExecutor for SnapshotExecutor {
         progress: BuildProgress,
     ) -> BoxFuture<'_, Outcome> {
         Box::pin(async move {
+            let Some(_turn) = self
+                .building
+                .turn(job.plan.project_id.as_str(), &cancel)
+                .await
+            else {
+                return Outcome::Canceled;
+            };
             let snapshots = self.snapshots.clone();
             let (j, c) = (job.clone(), cancel.clone());
             let prepared =
@@ -338,9 +426,7 @@ impl BuildExecutor for SnapshotExecutor {
                     Ok(r) => r,
                     Err(e) => {
                         eprintln!("build: snapshot preparation stopped unexpectedly: {e}");
-                        return Outcome::Failed {
-                            error_code: "INTERNAL".into(),
-                        };
+                        return Outcome::failed("INTERNAL");
                     }
                 };
             let snapshot = match prepared {
@@ -348,9 +434,7 @@ impl BuildExecutor for SnapshotExecutor {
                 Err(SnapshotError::Canceled) => return Outcome::Canceled,
                 Err(e) => {
                     eprintln!("build: snapshot failed ({})", e.error_code());
-                    return Outcome::Failed {
-                        error_code: e.error_code().into(),
-                    };
+                    return Outcome::failed(e.error_code());
                 }
             };
             self.record_manifest(&job.build_id, Some(&snapshot.manifest_key));

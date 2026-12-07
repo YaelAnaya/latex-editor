@@ -18,6 +18,7 @@ pending: BuildTrigger | null,
  */
 last: BuildResult | null, 
 /**
- * False while no Build runner is wired (until M4-03): the controls stay disabled.
+ * False where no runner can enforce the process policy (no process-tree
+ * termination on this platform yet): the controls stay disabled.
  */
 available: boolean, };

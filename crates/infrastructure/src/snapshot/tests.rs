@@ -32,6 +32,7 @@ fn job(root: &Path, main: &str, build_id: &str, clean: bool) -> BuildJob {
             shell_escape: ShellEscape::Off,
             timeout: Duration::from_secs(120),
             clean,
+            toolchain: Default::default(),
         },
     }
 }
@@ -487,6 +488,8 @@ fn manifest_round_trips_and_matches_the_snapshot() {
     );
     j.plan.engine = Engine::Lualatex;
     j.plan.shell_escape = ShellEscape::Restricted;
+    // The versions the last detection reported go into the manifest (M4-03).
+    j.plan.toolchain.versions.latexmk = Some("Latexmk 4.88".into());
     let p = env.store.prepare(&j, &Cancel::default()).unwrap();
     assert_eq!(
         p.manifest_key,
@@ -517,7 +520,7 @@ fn manifest_round_trips_and_matches_the_snapshot() {
     assert_eq!(raw["shellEscape"], "restricted");
     assert_eq!(
         raw["tools"],
-        serde_json::json!({ "latexmk": null, "engine": null })
+        serde_json::json!({ "latexmk": "Latexmk 4.88", "engine": null })
     );
     let key = main_key("main.tex");
     assert_eq!(raw["snapshotRootKey"], format!("main/{key}/src"));
@@ -653,6 +656,66 @@ fn clean_and_rebuild_empties_only_the_output_directory() {
     );
     let plain = env.prepare(&root, "thesis/main.tex", "b3");
     assert!(!plain.stats.cleaned);
+}
+
+#[test]
+fn another_engine_or_shell_escape_mode_starts_from_an_empty_output_directory() {
+    let env = Env::new();
+    let root = env.project("p");
+    write(&root, "main.tex", "\\documentclass{article}");
+    let build = |id: &str, engine: Engine, shell_escape: ShellEscape| {
+        let mut j = job(&root, "main.tex", id, false);
+        j.plan.engine = engine;
+        j.plan.shell_escape = shell_escape;
+        let p = env.store.prepare(&j, &Cancel::default()).unwrap();
+        let cleaned = p.stats.cleaned;
+        let aux = std::fs::read_dir(&p.out_dir).unwrap().count();
+        write(&p.out_dir, "main.aux", "aux");
+        (cleaned, aux)
+    };
+    assert_eq!(build("b1", Engine::Pdflatex, ShellEscape::Off), (false, 0));
+    assert_eq!(
+        build("b2", Engine::Pdflatex, ShellEscape::Off),
+        (false, 1),
+        "same mode: auxiliaries kept"
+    );
+    assert_eq!(
+        build("b3", Engine::Pdflatex, ShellEscape::Restricted),
+        (true, 0),
+        "latexmk would not rerun for a changed -latexoption"
+    );
+    assert_eq!(
+        build("b4", Engine::Pdflatex, ShellEscape::Restricted),
+        (false, 1)
+    );
+    assert_eq!(
+        build("b5", Engine::Xelatex, ShellEscape::Restricted),
+        (true, 0)
+    );
+    // An unreadable record, or none next to outputs, is an unknown mode: cleaned.
+    let mode_file = env
+        .store
+        .main_dir(&pid(), "main.tex")
+        .unwrap()
+        .join("output-mode.json");
+    std::fs::write(&mode_file, "{not json").unwrap();
+    assert_eq!(
+        build("b6", Engine::Xelatex, ShellEscape::Restricted),
+        (true, 0)
+    );
+    assert_eq!(
+        build("b7", Engine::Xelatex, ShellEscape::Restricted),
+        (false, 1)
+    );
+    std::fs::remove_file(&mode_file).unwrap();
+    assert_eq!(
+        build("b8", Engine::Xelatex, ShellEscape::Restricted),
+        (true, 0)
+    );
+    assert_eq!(
+        build("b9", Engine::Xelatex, ShellEscape::Restricted),
+        (false, 1)
+    );
 }
 
 #[test]

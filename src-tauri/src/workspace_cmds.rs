@@ -277,19 +277,26 @@ pub fn project_set_main_document(
 }
 
 #[tauri::command]
-pub fn project_close(
+pub async fn project_close(
     app: AppHandle,
-    state: State<AppState>,
+    state: State<'_, AppState>,
     project_id: String,
 ) -> Result<(), AppError> {
     let id = parse_id(&project_id)?;
-    let mut open = state.open.lock().unwrap_or_else(|p| p.into_inner());
-    if open.as_ref().is_some_and(|(current, _)| *current == id) {
-        state.generation.fetch_add(1, Ordering::SeqCst);
-        *open = None; // drops the folder lock and the watcher
-        drop(open);
+    let closed = {
+        let mut open = state.open.lock().unwrap_or_else(|p| p.into_inner());
+        let closed = open.as_ref().is_some_and(|(current, _)| *current == id);
+        if closed {
+            state.generation.fetch_add(1, Ordering::SeqCst);
+            *open = None; // drops the folder lock and the watcher
+        }
+        closed
+    };
+    if closed {
         crate::lsp_cmds::stop(&app);
-        crate::build_cmds::stop(&app);
+        // An active Build is canceled and its process tree stopped before
+        // the close answers (APP_FLOW §7): nothing keeps running behind Welcome.
+        crate::build_cmds::stop_and_wait(&app, crate::build_cmds::STOP_WAIT).await;
     }
     Ok(())
 }

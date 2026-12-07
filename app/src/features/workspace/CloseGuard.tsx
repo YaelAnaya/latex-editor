@@ -10,11 +10,12 @@ const SHOWN = 5;
 
 /**
  * Answers the window's close / quit requests (the backend holds them until the
- * frontend resolves unsaved changes) and asks Save all / Discard / Cancel.
+ * frontend resolves unsaved changes) and asks Save all / Discard / Cancel, then
+ * Cancel Build and close / Keep editing while a Build runs.
  */
 export function CloseGuard() {
   const t = useT();
-  const { dirty, answer } = useCloseFlow();
+  const { dirty, answer, answerBuild } = useCloseFlow();
 
   useEffect(() => {
     let stop: (() => void) | undefined;
@@ -34,6 +35,25 @@ export function CloseGuard() {
     };
   }, []);
 
+  if (answerBuild)
+    return (
+      <Dialog open onOpenChange={(o) => !o && answerBuild("keepEditing")}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t("close.buildTitle")}</DialogTitle>
+            <DialogDescription>{t("close.buildBody")}</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => answerBuild("keepEditing")}>
+              {t("close.keepEditing")}
+            </Button>
+            <Button variant="destructive" onClick={() => answerBuild("cancelBuild")}>
+              {t("close.cancelBuild")}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    );
   if (!answer) return null;
   const names = dirty.slice(0, SHOWN).map(baseName).join(", ");
   const more = dirty.length > SHOWN ? ` ${t("close.more").replace("{count}", String(dirty.length - SHOWN))}` : "";

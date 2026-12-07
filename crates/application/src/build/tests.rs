@@ -31,6 +31,7 @@ fn plan(main: &str) -> BuildPlan {
         shell_escape: ShellEscape::Off,
         timeout: Duration::from_secs(120),
         clean: false,
+        toolchain: BuildToolchain::default(),
     }
 }
 
@@ -270,15 +271,7 @@ fn an_automatic_request_queued_behind_a_build_waits_for_its_debounce() {
     let mut s = Scheduler::new(800);
     s.request(Trigger::Manual, plan("a.tex"), 0, &ids).unwrap();
     s.request(Trigger::Auto, plan("a.tex"), 100, &ids).unwrap();
-    let fx = s.finished(
-        "b1",
-        Outcome::Failed {
-            error_code: "TOOL_FAILED".into(),
-        },
-        500,
-        &ids,
-        KEEP,
-    );
+    let fx = s.finished("b1", Outcome::failed("TOOL_FAILED"), 500, &ids, KEEP);
     assert!(started(&fx).is_empty());
     assert!(fx.contains(&Effect::Wake { at: 900 }));
     assert_eq!(
@@ -360,6 +353,7 @@ struct Fakes {
     settings: Mutex<BuildSettings>,
     files: HashMap<&'static str, &'static str>,
     tools: Mutex<HashMap<&'static str, ToolState>>,
+    texbin: Mutex<Option<std::path::PathBuf>>,
 }
 
 impl Fakes {
@@ -384,6 +378,7 @@ impl Fakes {
                 .into_iter()
                 .collect(),
             ),
+            texbin: Mutex::new(Some("/tex/bin".into())),
         }
     }
     fn deps(&self, executor_available: bool) -> RequestDeps<'_> {
@@ -432,6 +427,9 @@ impl SourceReader for Fakes {
     }
 }
 impl ToolReadiness for Fakes {
+    fn texbin(&self) -> Option<std::path::PathBuf> {
+        self.texbin.lock().unwrap().clone()
+    }
     fn state(&self, tool: &str) -> ToolState {
         self.tools
             .lock()
@@ -899,4 +897,121 @@ fn restricted_shell_escape_comes_from_trust() {
         .unwrap(),
     );
     assert_eq!(plan.shell_escape, ShellEscape::Restricted);
+}
+
+#[test]
+fn the_plan_carries_the_checked_texbin_and_the_detected_versions() {
+    let f = Fakes::new(&[("main.tex", "\\documentclass{article}")]);
+    f.tools.lock().unwrap().insert(
+        "latexmk",
+        ToolState::Ready {
+            version: "Latexmk 4.88".into(),
+        },
+    );
+    // Judged by presence only (no detection yet): no version.
+    f.tools.lock().unwrap().insert(
+        "pdflatex",
+        ToolState::Ready {
+            version: String::new(),
+        },
+    );
+    let (plan, _, _) = ready(
+        prepare(
+            &f.deps(true),
+            &pid(),
+            Path::new(ROOT),
+            Trigger::Manual,
+            None,
+        )
+        .unwrap(),
+    );
+    assert_eq!(
+        plan.toolchain,
+        BuildToolchain {
+            texbin: "/tex/bin".into(),
+            versions: ToolVersions {
+                latexmk: Some("Latexmk 4.88".into()),
+                engine: None,
+            },
+        }
+    );
+    // No TeX bin directory at all: latexmk is missing, before anything runs.
+    *f.texbin.lock().unwrap() = None;
+    assert_eq!(
+        prepare(
+            &f.deps(true),
+            &pid(),
+            Path::new(ROOT),
+            Trigger::Manual,
+            None
+        ),
+        Err(RequestError::ToolMissing { tool: "latexmk" })
+    );
+}
+
+#[test]
+fn a_failed_tool_is_kept_with_the_last_result() {
+    let ids = ids();
+    let mut s = Scheduler::new(800);
+    s.request(Trigger::Manual, plan("a.tex"), 0, &ids).unwrap();
+    let fx = s.finished(
+        "b1",
+        Outcome::tool_failed("TOOL_FAILED", "biber"),
+        10,
+        &ids,
+        KEEP,
+    );
+    assert!(fx.contains(&Effect::Record {
+        build_id: "b1".into(),
+        status: Status::Failed,
+        error_code: Some("TOOL_FAILED".into()),
+    }));
+    let last = s.view().last.unwrap();
+    assert_eq!(
+        (last.error_code.as_deref(), last.failed_tool.as_deref()),
+        (Some("TOOL_FAILED"), Some("biber"))
+    );
+    // Errors in the document name no tool.
+    s.request(Trigger::Manual, plan("a.tex"), 20, &ids).unwrap();
+    s.finished("b2", Outcome::failed("TOOL_FAILED"), 30, &ids, KEEP);
+    assert_eq!(s.view().last.unwrap().failed_tool, None);
+}
+
+#[test]
+fn a_main_document_latexmk_would_pass_to_the_shell_is_refused_before_anything_starts() {
+    let name = "b`touch PWNED`.tex";
+    let f = Fakes::new(&[
+        (name, "\\documentclass{article}"),
+        ("ch.tex", "% !TEX root = -pdf.tex\n"),
+        ("-pdf.tex", "\\documentclass{article}"),
+    ]);
+    *f.main.lock().unwrap() = Some(name.into());
+    assert_eq!(
+        prepare(
+            &f.deps(true),
+            &pid(),
+            Path::new(ROOT),
+            Trigger::Manual,
+            None
+        ),
+        Err(RequestError::UnsafeMainDocument {
+            path: name.into(),
+            reason: crate::latexmk::UnsafeName::Character('`'),
+        })
+    );
+    // Also through `% !TEX root`, and nothing is persisted.
+    assert_eq!(
+        prepare(
+            &f.deps(true),
+            &pid(),
+            Path::new(ROOT),
+            Trigger::Manual,
+            Some("ch.tex")
+        ),
+        Err(RequestError::UnsafeMainDocument {
+            path: "-pdf.tex".into(),
+            reason: crate::latexmk::UnsafeName::LeadingDash,
+        })
+    );
+    assert_eq!(f.main.lock().unwrap().as_deref(), Some(name));
 }

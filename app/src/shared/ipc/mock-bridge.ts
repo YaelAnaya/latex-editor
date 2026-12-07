@@ -236,7 +236,12 @@ export function defaultHandlers(): Handlers {
     const finish = (id: string, result: "succeeded" | "failed" | "canceled") => {
       const a = status.active;
       if (!a || a.buildId !== id) return;
-      status = { ...status, active: null, state: "idle", last: { ...a, status: result, errorCode: null } };
+      status = {
+        ...status,
+        active: null,
+        state: "idle",
+        last: { ...a, status: result, errorCode: null, failedTool: null },
+      };
       if (pending?.trigger === "manual") start(pending);
       else {
         status.state = idleState();

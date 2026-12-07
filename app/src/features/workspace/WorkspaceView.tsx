@@ -1,8 +1,9 @@
 import { useEffect, useRef } from "react";
 import { Group, Panel, Separator, useDefaultLayout } from "react-resizable-panels";
 import { Navigate, useParams } from "react-router";
-import { useBuildNotices } from "@/features/build/BuildControls";
+import { LatexmkrcDialog, useBuildNotices } from "@/features/build/BuildControls";
 import { useAutoBuild, useBuildShortcut, useBuildStatus } from "@/features/build/buildStore";
+import { useLatexmkrcCheck } from "@/features/build/latexmkrc";
 import { EditorPane } from "@/features/editor/EditorPane";
 import { useRecovery } from "@/features/editor/recoveryStore";
 import { useErrorText, useT } from "@/shared/i18n/i18n";
@@ -117,11 +118,13 @@ function WorkspaceShell() {
   const compact = useCompact();
   const ui = useWorkspaceUi();
   const projectId = useWorkspace((s) => s.current?.project.id);
+  const mainDocument = useWorkspace((s) => s.current?.mainDocument ?? null);
   useFsWatch(projectId);
   useLspStatus(projectId);
   useBuildStatus(projectId);
   useAutoBuild(projectId);
   useBuildShortcut();
+  useLatexmkrcCheck(projectId, mainDocument);
   // Tabs, panels and recovered changes come back once per opened Project.
   useEffect(() => {
     if (projectId) void beginSession(projectId);
@@ -145,6 +148,7 @@ function WorkspaceShell() {
       <Toolbar compact={compact} />
       <Notices />
       <TrustDialog />
+      <LatexmkrcDialog />
       <div className="flex min-h-0 flex-1">
         <ActivityRail />
         <Group orientation="horizontal" className="min-w-0 flex-1" {...outer}>
