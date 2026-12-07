@@ -221,27 +221,42 @@ test("pdf: scrolling fast through 100 pages cancels renders silently and settles
 }) => {
   test.setTimeout(90_000);
   await openTrusted(page);
-  // Heavy pages (thousands of fills each) take long enough to paint that a page left behind is still rendering.
+  // Heavy pages (about 8,000 tiny fills each, like a dense plot): painting one spans several frames,
+  // so a page left behind is still rendering. Each fill is tiny, so no frame is long (no starvation).
   await prependToMain(page, "% mock: pdf-pages=100", "% mock: pdf-bytes=20000000", "% mock: pdf-heavy");
   await build(page);
   await painted(page, 1, 30_000);
-  // Down to the end a page jump per frame (pages leave before their bytes arrive), then back up
-  // a few pages at a time once a page has started painting, so renders are canceled midway.
-  await pages(page).evaluate(async (el) => {
-    const frame = () => new Promise((r) => requestAnimationFrame(r));
-    for (let y = 0; y < el.scrollHeight; y += el.clientHeight) {
+  const scroller = pages(page);
+  // Down to the end a page jump per frame; bounded in time, so a slow runner only takes fewer steps.
+  await scroller.evaluate(async (el) => {
+    const stop = performance.now() + 5_000;
+    for (let y = 0; y < el.scrollHeight && performance.now() < stop; y += el.clientHeight) {
       el.scrollTop = y;
-      await frame();
+      await new Promise((r) => requestAnimationFrame(r));
     }
-    for (let y = el.scrollHeight; y > el.scrollHeight / 2; y -= el.clientHeight * 6) {
-      el.scrollTop = y;
-      // Wait (a loaded machine may take seconds to read a page) until a page is painting, then leave it.
-      const until = performance.now() + 15_000;
-      while (!el.querySelector('[data-state="loading"] canvas') && performance.now() < until) {
-        await new Promise((r) => setTimeout(r, 5));
-      }
-    }
+    el.scrollTop = el.scrollHeight;
   });
+  // Then, until a render has been canceled: wait (polling, bounded) for a page that is painting
+  // and jump away from it. Every step is a short call; nothing loops inside the page.
+  // At most 12 jumps and 30 s in all, so a viewer that never cancels fails here with a clear message.
+  const painting = pdfPane(page).locator('[data-state="loading"] canvas');
+  const deadline = Date.now() + 30_000;
+  for (
+    let jump = 1;
+    jump <= 12 && Date.now() < deadline && (await probe(page, "__LATEX_EDITOR_PDF_CANCELS__")) === 0;
+    jump++
+  ) {
+    await painting
+      .first()
+      .waitFor({ state: "attached", timeout: Math.max(1, Math.min(5_000, deadline - Date.now())) })
+      .catch(() => {});
+    await scroller.evaluate((el, j) => {
+      el.scrollTop = Math.max(0, el.scrollHeight - el.clientHeight * (1 + 6 * j));
+    }, jump);
+  }
+  await expect
+    .poll(() => probe(page, "__LATEX_EDITOR_PDF_CANCELS__"), { message: "a render task was canceled", timeout: 10_000 })
+    .toBeGreaterThan(0);
   // Settles: the pages in the window are painted, nothing stays "loading".
   await expect(pdfPane(page).locator('[data-state="loading"]')).toHaveCount(0, { timeout: 15_000 });
   await expect(pdfPane(page).locator('[data-state="error"]')).toHaveCount(0);

@@ -18,7 +18,11 @@ export const MOCK_CORRUPT_PDF_MARKER = "% mock: corrupt-pdf";
 export const MOCK_TRUNCATED_PDF_MARKER = "% mock: truncated-pdf";
 /** …a candidate whose `byteLength` is over the viewer's 100 MiB limit (never read). */
 export const MOCK_OVERSIZE_PDF_MARKER = "% mock: oversize-pdf";
-/** …the padding draws (thousands of faint squares) instead of being comments: pages are slow to paint. */
+/**
+ * …the padding draws thousands of tiny faint squares instead of being comments: painting a page spans
+ * several frames, like a dense plot. They are tiny on purpose: large fills cost WebKit seconds of raster
+ * per frame (about 1.6 gigapixels of overdraw per page with 300 pt squares) and starve the page.
+ */
 export const MOCK_HEAVY_PDF_MARKER = "% mock: pdf-heavy";
 /** `% mock: pdf-pages=100` and `% mock: pdf-bytes=20000000` shape the mock PDF (see `mockPdf`). */
 const PAGES_MARKER = /^% mock: pdf-pages=(\d+)\s*$/m;
@@ -38,7 +42,7 @@ export interface MockPdfShape {
    * a real PDF with images (default: no padding).
    */
   bytes?: number;
-  /** The padding draws faint squares (slow to paint, so renders can be canceled midway) instead of comments. */
+  /** The padding draws tiny faint squares (slow to paint, so renders can be canceled midway) instead of comments. */
   heavy?: boolean;
 }
 
@@ -62,8 +66,8 @@ export function mockPdf(text: string, shape: MockPdfShape = {}): Uint8Array<Arra
     `BT /F1 18 Tf 72 720 Td (${safe}) Tj ET${pages > 1 ? `\nBT /F1 36 Tf 72 400 Td (Page ${i + 1}) Tj ET` : ""}`;
   const base = 400 + pages * 300;
   const padPerPage = shape.bytes ? Math.max(0, Math.floor((Math.min(shape.bytes, MAX_MOCK_BYTES) - base) / pages)) : 0;
-  // Comments are read but draw nothing; the heavy padding fills near-white squares (no ink).
-  const LINE = shape.heavy ? "0.97 g 100 100 300 300 re f\n" : `%${"x".repeat(126)}\n`;
+  // Comments are read but draw nothing; the heavy padding fills 2 pt near-white squares (no ink).
+  const LINE = shape.heavy ? "0.97 g 100 100 2 2 re f\n" : `%${"x".repeat(126)}\n`;
   const padding = LINE.repeat(Math.floor(padPerPage / LINE.length));
 
   // Object numbers: 1 catalog, 2 root of the page tree, 3 font, then a page
