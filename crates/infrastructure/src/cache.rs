@@ -48,6 +48,8 @@ pub struct SweepReport {
     pub bytes_after: u64,
     /// Protected Artifacts alone exceed the quota; nothing more can be freed.
     pub over_quota: bool,
+    /// Directories that could not be deleted (the sweep went on without them).
+    pub errors: Vec<String>,
 }
 
 fn io(operation: &'static str) -> impl Fn(std::io::Error) -> AppErrorKind {
@@ -68,6 +70,19 @@ fn has_pdf(p: &Path) -> bool {
                     .ends_with(".pdf")
         })
     })
+}
+
+/// The process that named a temporary `<pid>-<buildId>` may still be using it:
+/// this instance, or another live process with that pid. Unparsable names
+/// count as owned (left alone).
+fn owner_alive(rest: &str) -> bool {
+    let Some(pid) = rest
+        .split_once('-')
+        .and_then(|(p, _)| p.parse::<u32>().ok())
+    else {
+        return true;
+    };
+    pid == std::process::id() || i32::try_from(pid).map_or(true, crate::process::process_alive)
 }
 
 fn dir_size(p: &Path) -> u64 {
@@ -117,6 +132,20 @@ impl CacheManager {
         policy: SweepPolicy,
         protected: &HashSet<String>,
     ) -> Result<SweepReport, AppErrorKind> {
+        self.sweep_with(project, policy, protected, &|_| false)
+    }
+
+    /// Like [`CacheManager::sweep`]; `now_protected(name)` is asked again
+    /// right before each directory is deleted, so a Build that became
+    /// protected after the set was taken (a fast reopen) keeps its directory.
+    /// A deletion that fails is reported in `errors` and the sweep goes on.
+    pub fn sweep_with(
+        &self,
+        project: &ProjectId,
+        policy: SweepPolicy,
+        protected: &HashSet<String>,
+        now_protected: &dyn Fn(&str) -> bool,
+    ) -> Result<SweepReport, AppErrorKind> {
         let dir = self.project_dir(project).join("artifacts");
         let rd = match std::fs::read_dir(&dir) {
             Ok(rd) => rd,
@@ -126,6 +155,22 @@ impl CacheManager {
         let mut items: Vec<(String, SystemTime, u64, PathBuf)> = Vec::new();
         let mut report = SweepReport::default();
         let mut keep: Vec<(String, u64, bool, PathBuf)> = Vec::new(); // (name, size, protected, path)
+        // Deletes one directory; false when it must stay (protected meanwhile, or the deletion failed).
+        let delete = |report: &mut SweepReport, name: &str, path: &Path, recheck: bool| {
+            if recheck && now_protected(name) {
+                return false;
+            }
+            match std::fs::remove_dir_all(path) {
+                Ok(()) => {
+                    report.deleted.push(name.to_owned());
+                    true
+                }
+                Err(e) => {
+                    report.errors.push(format!("{name}: {}", e.kind()));
+                    false
+                }
+            }
+        };
         for e in rd.flatten() {
             let Ok(meta) = std::fs::symlink_metadata(e.path()) else {
                 continue;
@@ -134,12 +179,17 @@ impl CacheManager {
                 continue; // never follow or delete symlinks/files here
             }
             let name = e.file_name().to_string_lossy().into_owned();
+            if let Some(rest) = name.strip_prefix(crate::artifacts::TMP_PREFIX) {
+                // A candidate being published (`.tmp-<pid>-<buildId>`): removed
+                // only when no live instance owns it.
+                if !owner_alive(rest) {
+                    delete(&mut report, &name, &e.path(), false);
+                }
+                continue;
+            }
             if !has_pdf(&e.path()) {
-                if protected.contains(&name) {
+                if protected.contains(&name) || !delete(&mut report, &name, &e.path(), true) {
                     keep.push((name, dir_size(&e.path()), true, e.path()));
-                } else {
-                    std::fs::remove_dir_all(e.path()).map_err(io("delete artifact"))?;
-                    report.deleted.push(name);
                 }
                 continue;
             }
@@ -155,9 +205,8 @@ impl CacheManager {
             let is_protected = protected.contains(&name);
             if is_protected || i < policy.keep_recent {
                 keep.push((name, size, is_protected, path));
-            } else {
-                std::fs::remove_dir_all(&path).map_err(io("delete artifact"))?;
-                report.deleted.push(name);
+            } else if !delete(&mut report, &name, &path, true) {
+                keep.push((name, size, true, path));
             }
         }
         let mut total: u64 = keep.iter().map(|k| k.1).sum();
@@ -168,10 +217,13 @@ impl CacheManager {
                 report.over_quota = true;
                 break;
             };
-            let (name, size, _, path) = keep.remove(pos);
-            std::fs::remove_dir_all(&path).map_err(io("delete artifact"))?;
-            total -= size;
-            report.deleted.push(name);
+            let (name, size, path) = (keep[pos].0.clone(), keep[pos].1, keep[pos].3.clone());
+            if delete(&mut report, &name, &path, true) {
+                keep.remove(pos);
+                total -= size;
+            } else {
+                keep[pos].2 = true; // stays: protected meanwhile, or could not be deleted
+            }
         }
         report.kept = keep.into_iter().map(|k| k.0).collect();
         report.bytes_after = total;
@@ -330,5 +382,61 @@ mod tests {
             ["a1", "a2", "a3", "live"],
             "the three Artifacts survive"
         );
+    }
+
+    #[test]
+    fn a_directory_protected_after_the_set_was_taken_is_kept() {
+        let tmp = tempfile::tempdir().unwrap();
+        let cm = CacheManager::new(tmp.path().join("cache"));
+        let p = pid();
+        artifact(&cm, &p, "old", 10, 900);
+        artifact(&cm, &p, "reopened", 10, 800);
+        // A new Build's manifest-only directory, created by a fast reopen.
+        let fresh = cm.artifact_dir(&p, "fresh").unwrap();
+        std::fs::create_dir_all(&fresh).unwrap();
+        std::fs::write(fresh.join("manifest.json"), "{}").unwrap();
+        let now_protected = |n: &str| n == "fresh" || n == "reopened";
+        let r = cm
+            .sweep_with(
+                &p,
+                SweepPolicy {
+                    keep_recent: 0,
+                    quota_bytes: 0,
+                },
+                &HashSet::new(),
+                &now_protected,
+            )
+            .unwrap();
+        assert_eq!(r.deleted, ["old"]);
+        assert!(fresh.join("manifest.json").exists());
+        assert!(cm.artifact_dir(&p, "reopened").unwrap().exists());
+    }
+
+    #[test]
+    fn a_deletion_that_fails_is_reported_and_the_sweep_goes_on() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let cm = CacheManager::new(tmp.path().join("cache"));
+        let p = pid();
+        artifact(&cm, &p, "stuck", 10, 900);
+        artifact(&cm, &p, "old", 10, 800);
+        let inner = cm.artifact_dir(&p, "stuck").unwrap().join("inner");
+        std::fs::create_dir_all(&inner).unwrap();
+        std::fs::write(inner.join("x"), "x").unwrap();
+        std::fs::set_permissions(&inner, std::fs::Permissions::from_mode(0o500)).unwrap();
+        let r = cm.sweep(
+            &p,
+            SweepPolicy {
+                keep_recent: 0,
+                quota_bytes: 1 << 30,
+            },
+            &HashSet::new(),
+        );
+        std::fs::set_permissions(&inner, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let r = r.unwrap();
+        assert_eq!(r.deleted, ["old"], "the sweep went on");
+        assert_eq!(r.errors.len(), 1, "{:?}", r.errors);
+        assert!(r.errors[0].starts_with("stuck"));
+        assert!(r.kept.contains(&"stuck".to_owned()));
     }
 }

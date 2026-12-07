@@ -2,6 +2,8 @@
 import { type IpcBridge, inTauri } from "./bridge";
 import type { Args, Command, Result } from "./commands";
 import { IpcError, toAppError } from "./errors";
+import type { Artifact } from "./generated/Artifact";
+import type { ArtifactVerdict } from "./generated/ArtifactVerdict";
 import type { BuildRequest } from "./generated/BuildRequest";
 import type { BuildStatus } from "./generated/BuildStatus";
 import type { CreateProjectInput } from "./generated/CreateProjectInput";
@@ -87,6 +89,16 @@ export const ipc = {
   buildCancel: (projectId: string, buildId?: string) =>
     call("build_cancel", { input: buildId ? { projectId, buildId } : { projectId } }),
   buildStatus: (projectId: string) => call("build_status", { projectId }),
+  /** The Last Good Artifact and pending candidate of a Main Document (the active one by default). */
+  artifactStatus: (projectId: string, mainDocument?: string) =>
+    call("artifact_status", { input: mainDocument ? { projectId, mainDocument } : { projectId } }),
+  artifactGet: (projectId: string, artifactId: string) => call("artifact_get", { input: { projectId, artifactId } }),
+  /** Bytes `begin..end` of an Artifact's PDF (end exclusive), for PDF.js `PDFDataRangeTransport`. */
+  artifactReadPdf: (projectId: string, artifactId: string, begin: number, end: number) =>
+    call("artifact_read_pdf", { input: { projectId, artifactId, begin, end } }),
+  /** The viewer's answer about a candidate: `valid` promotes it, `invalid` fails its Build. */
+  artifactAck: (projectId: string, artifactId: string, verdict: ArtifactVerdict) =>
+    call("artifact_ack", { input: { projectId, artifactId, verdict } }),
 };
 
 /** Event name of the Project watcher stream (contract `FS_CHANGED_EVENT`). */
@@ -95,6 +107,10 @@ export const FS_CHANGED_EVENT = "workspace://fs-changed";
 export const LSP_STATE_EVENT = "workspace://lsp-state";
 /** Build scheduler state stream (contract `BUILD_STATE_EVENT`). */
 export const BUILD_STATE_EVENT = "workspace://build-state";
+/** A Build published an Artifact candidate (contract `ARTIFACT_CANDIDATE_EVENT`). */
+export const ARTIFACT_CANDIDATE_EVENT = "workspace://artifact-candidate";
+/** A candidate became the Last Good Artifact of its Main Document (contract `ARTIFACT_READY_EVENT`). */
+export const ARTIFACT_READY_EVENT = "workspace://artifact-ready";
 /** The window asks to close or the app to quit (contract `CLOSE_REQUESTED_EVENT`); answer with `appCloseResolve`. */
 export const CLOSE_REQUESTED_EVENT = "app://close-requested";
 
@@ -105,6 +121,10 @@ export const events = {
   onLspState: (handler: (env: EventEnvelope<LspStatus>) => void) => bridge.listen<LspStatus>(LSP_STATE_EVENT, handler),
   onBuildState: (handler: (env: EventEnvelope<BuildStatus>) => void) =>
     bridge.listen<BuildStatus>(BUILD_STATE_EVENT, handler),
+  onArtifactCandidate: (handler: (env: EventEnvelope<Artifact>) => void) =>
+    bridge.listen<Artifact>(ARTIFACT_CANDIDATE_EVENT, handler),
+  onArtifactReady: (handler: (env: EventEnvelope<Artifact>) => void) =>
+    bridge.listen<Artifact>(ARTIFACT_READY_EVENT, handler),
   /** Not an envelope: the event carries no payload. */
   onCloseRequested: (handler: () => void) => bridge.listen<null>(CLOSE_REQUESTED_EVENT, () => handler()),
 };
@@ -125,6 +145,9 @@ export function reportCspViolations(): void {
 export { IpcError, isAppError, toAppError } from "./errors";
 export { createSequenceTracker } from "./events";
 export type { AppError } from "./generated/AppError";
+export type { Artifact } from "./generated/Artifact";
+export type { ArtifactStatus } from "./generated/ArtifactStatus";
+export type { ArtifactVerdict } from "./generated/ArtifactVerdict";
 export type { BuildRequest } from "./generated/BuildRequest";
 export type { BuildRequestOutcome } from "./generated/BuildRequestOutcome";
 export type { BuildStateKind } from "./generated/BuildStateKind";

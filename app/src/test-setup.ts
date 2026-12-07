@@ -1,6 +1,8 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup } from "@testing-library/react";
 import { afterEach } from "vitest";
+import { setPdfOpener } from "@/features/pdf/artifactStore";
+import { structuralOpener } from "@/features/pdf/testing";
 
 afterEach(() => {
   cleanup();
@@ -34,3 +36,6 @@ Element.prototype.releasePointerCapture ??= () => {};
 // CodeMirror measures text ranges (selection layers, snippet fields); jsdom has no layout.
 Range.prototype.getClientRects ??= () => [] as unknown as DOMRectList;
 Range.prototype.getBoundingClientRect ??= () => new DOMRect();
+
+// M4-05: the PDF.js harness uses a structural stand-in (no module worker in jsdom).
+setPdfOpener(structuralOpener);

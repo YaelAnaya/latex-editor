@@ -26,17 +26,8 @@ export function Sidebar() {
   );
 }
 
-export function PdfPane() {
-  const t = useT();
-  return (
-    <section aria-label={t("pdf.title")} className="flex h-full flex-col bg-muted">
-      <div className="flex h-9 items-center border-b bg-surface px-2 text-xs text-muted-foreground">
-        {t("pdf.title")}
-      </div>
-      <Empty>{t("pdf.empty")}</Empty>
-    </section>
-  );
-}
+// M4-05: the candidate harness's pane (the viewer is M5-01).
+export { PdfPane } from "@/features/pdf/PdfPane";
 
 export function BottomPanel() {
   const t = useT();

@@ -63,6 +63,18 @@ impl BuildSink for EventSink {
             eprintln!("build: emit failed: {e}");
         }
     }
+
+    /// A succeeded Build has an Artifact candidate for the viewer (M4-05).
+    fn completed(&self, build_id: &str, outcome: &domain::build::Outcome) {
+        if *outcome == domain::build::Outcome::Succeeded {
+            crate::artifact_cmds::announce_candidate(
+                &self.app,
+                &self.project_id,
+                self.generation,
+                build_id,
+            );
+        }
+    }
 }
 
 /// Starts the scheduler for a newly opened Workspace (replacing any previous one).
@@ -194,7 +206,11 @@ pub(crate) fn trust_change_cancels(
     !build_allowed || change == contract::trust::TrustChange::DisableRestrictedShellEscape
 }
 
-fn service_for(state: &AppState, id: &ProjectId, generation: u32) -> Option<BuildService> {
+pub(crate) fn service_for(
+    state: &AppState,
+    id: &ProjectId,
+    generation: u32,
+) -> Option<BuildService> {
     slot(state)
         .as_ref()
         .filter(|s| s.project_id == *id && s.generation == generation)

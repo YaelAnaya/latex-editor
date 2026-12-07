@@ -100,6 +100,10 @@ test("build: without Trust Clean and rebuild is disabled too", async ({ page }) 
 });
 
 test("build: closing during a Build offers Keep editing / Cancel build and close (M4-03)", async ({ page }) => {
+  // The mock Build stays running until canceled: no race with its 1.2 s timing.
+  await page.evaluate(() => {
+    (globalThis as { __LATEX_EDITOR_MOCK_HOLD_BUILD__?: boolean }).__LATEX_EDITOR_MOCK_HOLD_BUILD__ = true;
+  });
   await openTrusted(page);
   await page.getByRole("button", { name: "Build", exact: true }).click();
   await expect(status(page)).toHaveText(/Build: (preparing…|running…)/);

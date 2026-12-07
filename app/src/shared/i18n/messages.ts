@@ -32,6 +32,14 @@ export const en = {
   "editor.empty": "Open a file from the Explorer to start editing.",
   "pdf.title": "PDF",
   "pdf.empty": "Build the Main Document to see the PDF.",
+  // M4-05: the candidate harness (the viewer itself is M5-01)
+  "pdf.lastGood": "Last successful build: {time}",
+  "pdf.checking": "Opening the new PDF…",
+  "pdf.tooLarge": "The new PDF is larger than 100 MiB, which the preview can't open yet. The last valid PDF is kept.",
+  "pdf.unreadable": "The new PDF couldn't be read. Build again to retry; the last valid PDF is kept.",
+  "artifact.notFound": "That PDF is no longer available.",
+  "artifact.notCandidate": "A newer build replaced that PDF.",
+  "artifact.invalid": "The PDF changed after the build, so it wasn't used. The last valid PDF is kept.",
   "bottom.label": "Bottom panel",
   "bottom.problems": "Problems",
   "bottom.buildLog": "Build log",
@@ -315,7 +323,8 @@ export const en = {
   "build.failed.toolMissing": "The build stopped: {tool} wasn't found in the TeX distribution.",
   "build.failed.TIMEOUT":
     "The build took longer than its time limit and was stopped. You can raise the limit in Settings.",
-  "build.failed.ARTIFACT_INVALID": "The build finished but didn't produce a PDF.",
+  "build.failed.ARTIFACT_INVALID":
+    "The build finished but its PDF is missing or couldn't be opened. The last valid PDF is kept.",
   "build.unsafeName":
     "“{path}” can't be built: latexmk would pass its name to the shell. Rename it using letters, digits, spaces and . _ + = , @ ( ) - (not starting with -), ending in .tex.",
   "build.failed.INVALID_ARGUMENT":
@@ -376,6 +385,15 @@ export const es: Record<MessageKey, string> = {
   "editor.empty": "Abre un archivo desde el Explorador para empezar a editar.",
   "pdf.title": "PDF",
   "pdf.empty": "Compila el documento principal para ver el PDF.",
+  "pdf.lastGood": "Última compilación correcta: {time}",
+  "pdf.checking": "Abriendo el PDF nuevo…",
+  "pdf.tooLarge":
+    "El PDF nuevo supera los 100 MiB, que la vista previa aún no puede abrir. Se conserva el último PDF válido.",
+  "pdf.unreadable":
+    "No se pudo leer el PDF nuevo. Vuelve a compilar para reintentar; se conserva el último PDF válido.",
+  "artifact.notFound": "Ese PDF ya no está disponible.",
+  "artifact.notCandidate": "Una compilación más reciente reemplazó ese PDF.",
+  "artifact.invalid": "El PDF cambió después de la compilación y no se usó. Se conserva el último PDF válido.",
   "bottom.label": "Panel inferior",
   "bottom.problems": "Problemas",
   "bottom.buildLog": "Registro de compilación",
@@ -664,7 +682,8 @@ export const es: Record<MessageKey, string> = {
     "{tool} no pudo terminar y la compilación se detuvo. Si ni siquiera arranca, revisa las herramientas de TeX.",
   "build.failed.toolMissing": "La compilación se detuvo: no se encontró {tool} en la distribución de TeX.",
   "build.failed.TIMEOUT": "La compilación superó su tiempo máximo y se detuvo. Puedes ampliar el límite en Ajustes.",
-  "build.failed.ARTIFACT_INVALID": "La compilación terminó pero no generó un PDF.",
+  "build.failed.ARTIFACT_INVALID":
+    "La compilación terminó pero su PDF falta o no se pudo abrir. Se conserva el último PDF válido.",
   "build.unsafeName":
     "No se puede compilar «{path}»: latexmk pasaría su nombre al intérprete de órdenes. Cámbiale el nombre usando letras, dígitos, espacios y . _ + = , @ ( ) - (sin empezar por -), terminado en .tex.",
   "build.failed.INVALID_ARGUMENT":

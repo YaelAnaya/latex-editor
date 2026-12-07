@@ -6,6 +6,7 @@ import { useAutoBuild, useBuildShortcut, useBuildStatus } from "@/features/build
 import { useLatexmkrcCheck } from "@/features/build/latexmkrc";
 import { EditorPane } from "@/features/editor/EditorPane";
 import { useRecovery } from "@/features/editor/recoveryStore";
+import { useArtifactHarness } from "@/features/pdf/artifactStore";
 import { useErrorText, useT } from "@/shared/i18n/i18n";
 import { localStore } from "@/shared/storage/localStore";
 import { Button } from "@/shared/ui/button";
@@ -125,6 +126,7 @@ function WorkspaceShell() {
   useAutoBuild(projectId);
   useBuildShortcut();
   useLatexmkrcCheck(projectId, mainDocument);
+  useArtifactHarness(projectId, mainDocument);
   // Tabs, panels and recovered changes come back once per opened Project.
   useEffect(() => {
     if (projectId) void beginSession(projectId);

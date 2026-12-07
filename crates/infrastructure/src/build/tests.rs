@@ -244,14 +244,10 @@ async fn rapid_requests_run_one_at_a_time_and_coalesce_to_the_latest() {
     );
     assert_eq!(h.executor.max_running.load(Ordering::SeqCst), 1);
     for id in ["b1", "b2"] {
+        // `succeeded` is written by the viewer's ack, with the Last Good Artifact (M4-05).
         assert_eq!(
             h.repo.statuses(id),
-            [
-                Status::Preparing,
-                Status::Running,
-                Status::Validating,
-                Status::Succeeded
-            ]
+            [Status::Preparing, Status::Running, Status::Validating]
         );
     }
     assert_eq!(*h.sink.completed.lock().unwrap(), ["b1", "b2"]);
@@ -407,7 +403,8 @@ async fn a_panicking_executor_fails_the_build_and_the_next_request_starts() {
     let (d, _) = h.service.request(Trigger::Manual, plan("a.tex")).unwrap();
     assert_eq!(d, Disposition::Accepted);
     sleep_ms(500).await;
-    assert_eq!(h.repo.statuses("b2").last(), Some(&Status::Succeeded));
+    assert_eq!(h.service.status().last.unwrap().status, Status::Succeeded);
+    assert_eq!(h.repo.statuses("b2").last(), Some(&Status::Validating));
 }
 
 #[tokio::test(start_paused = true)]
@@ -544,12 +541,8 @@ async fn the_preparing_phase_syncs_the_snapshot_before_the_runner_compiles() {
     );
     assert_eq!(
         repo.statuses("b1"),
-        [
-            Status::Preparing,
-            Status::Running,
-            Status::Validating,
-            Status::Succeeded
-        ]
+        [Status::Preparing, Status::Running, Status::Validating],
+        "`succeeded` waits for the viewer's ack (M4-05)"
     );
     assert_eq!(
         repo.manifests.lock().unwrap().get("b1").map(String::as_str),

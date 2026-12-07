@@ -581,7 +581,7 @@ describe("Clean and rebuild (M4-02)", () => {
     ["PATH_DENIED", /differ only in letter case or accents/],
     ["TIMEOUT", /took longer than its time limit/],
     ["TOOL_FAILED", /^The build finished with errors\. The last valid PDF is kept\.$/],
-    ["ARTIFACT_INVALID", /didn't produce a PDF/],
+    ["ARTIFACT_INVALID", /PDF is missing or couldn't be opened/],
     ["SOMETHING_NEW", /^The build failed \(SOMETHING_NEW\)\.$/],
   ])("a failed Build with %s gets a notice", async (errorCode, text) => {
     await renderWorkspace({

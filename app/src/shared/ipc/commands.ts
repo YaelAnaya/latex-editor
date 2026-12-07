@@ -1,6 +1,12 @@
 // Typed command map: one entry per backend command (crates/contract COMMANDS).
 import type { ChannelRef } from "./bridge";
 import type { AppInfo } from "./generated/AppInfo";
+import type { Artifact } from "./generated/Artifact";
+import type { ArtifactAck } from "./generated/ArtifactAck";
+import type { ArtifactGetInput } from "./generated/ArtifactGetInput";
+import type { ArtifactReadInput } from "./generated/ArtifactReadInput";
+import type { ArtifactStatus } from "./generated/ArtifactStatus";
+import type { ArtifactStatusInput } from "./generated/ArtifactStatusInput";
 import type { BuildCancelInput } from "./generated/BuildCancelInput";
 import type { BuildRequest } from "./generated/BuildRequest";
 import type { BuildRequestOutcome } from "./generated/BuildRequestOutcome";
@@ -80,6 +86,11 @@ export interface CommandMap {
   build_request: { args: { input: BuildRequest }; result: BuildRequestOutcome };
   build_cancel: { args: { input: BuildCancelInput }; result: BuildStatus };
   build_status: { args: { projectId: string }; result: BuildStatus };
+  artifact_status: { args: { input: ArtifactStatusInput }; result: ArtifactStatus };
+  artifact_get: { args: { input: ArtifactGetInput }; result: Artifact };
+  /** Raw bytes (TRD §6 `pdf_range`): an ArrayBuffer, never JSON or base64. */
+  artifact_read_pdf: { args: { input: ArtifactReadInput }; result: ArrayBuffer };
+  artifact_ack: { args: { input: ArtifactAck }; result: ArtifactStatus };
 }
 
 export type Command = keyof CommandMap;
@@ -128,4 +139,8 @@ export const COMMANDS = {
   build_request: true,
   build_cancel: true,
   build_status: true,
+  artifact_status: true,
+  artifact_get: true,
+  artifact_read_pdf: true,
+  artifact_ack: true,
 } satisfies Record<Command, true>;
