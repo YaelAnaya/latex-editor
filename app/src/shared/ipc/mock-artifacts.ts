@@ -27,6 +27,11 @@ export const MOCK_HEAVY_PDF_MARKER = "% mock: pdf-heavy";
 /** `% mock: pdf-pages=100` and `% mock: pdf-bytes=20000000` shape the mock PDF (see `mockPdf`). */
 const PAGES_MARKER = /^% mock: pdf-pages=(\d+)\s*$/m;
 const BYTES_MARKER = /^% mock: pdf-bytes=(\d+)\s*$/m;
+/** `% mock: pdf-text=Some words` replaces the line each page draws (Latin-1 text, M5-02 search). */
+const TEXT_MARKER = /^% mock: pdf-text=(.+?)\s*$/m;
+/** …page 1 gets three links: to the last page (at most 3), to `MOCK_LINK_URL` and a `javascript:` one. */
+export const MOCK_LINKS_MARKER = "% mock: pdf-links";
+export const MOCK_LINK_URL = "https://example.com/report?lang=es&q=1#top";
 /** Bounds of the shaped mock PDF, so a typo can't exhaust memory. */
 const MAX_MOCK_PAGES = 2000;
 const MAX_MOCK_BYTES = 64 * 1024 * 1024;
@@ -44,6 +49,19 @@ export interface MockPdfShape {
   bytes?: number;
   /** The padding draws tiny faint squares (slow to paint, so renders can be canceled midway) instead of comments. */
   heavy?: boolean;
+  /** Link annotations on page 1 (see `MOCK_LINKS_MARKER`). */
+  links?: boolean;
+}
+
+/** `text` as a PDF string body in WinAnsiEncoding: Latin-1 characters as octal escapes, others dropped. */
+function pdfString(text: string): string {
+  let out = "";
+  for (const ch of text.replace(/[()\\]/g, "")) {
+    const c = ch.codePointAt(0) ?? 0;
+    if (c >= 0x20 && c < 0x7f) out += ch;
+    else if (c >= 0xa0 && c <= 0xff) out += `\\${c.toString(8).padStart(3, "0")}`;
+  }
+  return out;
 }
 
 /** Kids per node of the mock page tree (pdfTeX writes a balanced tree too). */
@@ -61,9 +79,14 @@ export function mockPdf(text: string, shape: MockPdfShape = {}): Uint8Array<Arra
   const injected = (globalThis as { __LATEX_EDITOR_MOCK_PDF__?: Uint8Array<ArrayBuffer> }).__LATEX_EDITOR_MOCK_PDF__;
   if (injected) return injected;
   const pages = Math.min(MAX_MOCK_PAGES, Math.max(1, Math.trunc(shape.pages ?? 1)));
-  const safe = text.replace(/[()\\]/g, "");
+  const safe = pdfString(text);
+  const linkTarget = Math.min(pages, 3);
+  const linkLabels =
+    shape.links && pages > 0
+      ? `\nBT /F1 14 Tf 72 650 Td (Go to page ${linkTarget}) Tj ET\nBT /F1 14 Tf 72 620 Td (Open the report) Tj ET\nBT /F1 14 Tf 72 590 Td (Run a script) Tj ET`
+      : "";
   const drawing = (i: number) =>
-    `BT /F1 18 Tf 72 720 Td (${safe}) Tj ET${pages > 1 ? `\nBT /F1 36 Tf 72 400 Td (Page ${i + 1}) Tj ET` : ""}`;
+    `BT /F1 18 Tf 72 720 Td (${safe}) Tj ET${pages > 1 ? `\nBT /F1 36 Tf 72 400 Td (Page ${i + 1}) Tj ET` : ""}${i === 0 ? linkLabels : ""}`;
   const base = 400 + pages * 300;
   const padPerPage = shape.bytes ? Math.max(0, Math.floor((Math.min(shape.bytes, MAX_MOCK_BYTES) - base) / pages)) : 0;
   // Comments are read but draw nothing; the heavy padding fills 2 pt near-white squares (no ink).
@@ -75,6 +98,7 @@ export function mockPdf(text: string, shape: MockPdfShape = {}): Uint8Array<Arra
   const pageRef = (i: number) => 4 + 2 * i;
   const groups = pages > TREE_FANOUT ? Math.ceil(pages / TREE_FANOUT) : 0;
   const groupRef = (g: number) => 4 + 2 * pages + g;
+  const linkRef = (k: number) => 4 + 2 * pages + groups + k;
   const parentOf = (i: number) => (groups ? groupRef(Math.floor(i / TREE_FANOUT)) : 2);
   const refs = (from: number, to: number, ref: (i: number) => number) =>
     Array.from({ length: to - from }, (_, k) => `${ref(from + k)} 0 R`).join(" ");
@@ -98,11 +122,12 @@ export function mockPdf(text: string, shape: MockPdfShape = {}): Uint8Array<Arra
     2,
     `<< /Type /Pages /Kids [${groups ? refs(0, groups, groupRef) : refs(0, pages, pageRef)}] /Count ${pages} >>`,
   );
-  object(3, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>");
+  object(3, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>");
   for (let i = 0; i < pages; i++) {
+    const annots = shape.links && i === 0 ? ` /Annots [${linkRef(0)} 0 R ${linkRef(1)} 0 R ${linkRef(2)} 0 R]` : "";
     object(
       pageRef(i),
-      `<< /Type /Page /Parent ${parentOf(i)} 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents ${pageRef(i) + 1} 0 R >>`,
+      `<< /Type /Page /Parent ${parentOf(i)} 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents ${pageRef(i) + 1} 0 R${annots} >>`,
     );
     const content = `${padding}${shape.heavy ? "0 g\n" : ""}${drawing(i)}`;
     object(pageRef(i) + 1, `<< /Length ${encoder.encode(content).length} >>\nstream\n${content}\nendstream`);
@@ -113,6 +138,13 @@ export function mockPdf(text: string, shape: MockPdfShape = {}): Uint8Array<Arra
       groupRef(g),
       `<< /Type /Pages /Parent 2 0 R /Kids [${refs(g * TREE_FANOUT, last, pageRef)}] /Count ${last - g * TREE_FANOUT} >>`,
     );
+  }
+  if (shape.links) {
+    const link = (y: number, action: string) =>
+      `<< /Type /Annot /Subtype /Link /Rect [70 ${y - 4} 300 ${y + 16}] /Border [0 0 0] ${action} >>`;
+    object(linkRef(0), link(650, `/Dest [${pageRef(linkTarget - 1)} 0 R /XYZ 0 792 null]`));
+    object(linkRef(1), link(620, `/A << /S /URI /URI (${MOCK_LINK_URL}) >>`));
+    object(linkRef(2), link(590, "/A << /S /URI /URI (javascript:alert\\(1\\)) >>"));
   }
   const xref = length;
   let table = `xref\n0 ${offsets.length + 1}\n0000000000 65535 f \n`;
@@ -140,7 +172,13 @@ export function mockBuildPdf(main: string, source: string | undefined): Uint8Arr
   if (text.includes(MOCK_CORRUPT_PDF_MARKER)) return new TextEncoder().encode("%PDF-1.4\nnot really a PDF\n%%EOF\n");
   const pages = Number(PAGES_MARKER.exec(text)?.[1] ?? 1);
   const bytes = Number(BYTES_MARKER.exec(text)?.[1] ?? 0);
-  const pdf = mockPdf(main, { pages, bytes, heavy: text.includes(MOCK_HEAVY_PDF_MARKER) });
+  const words = TEXT_MARKER.exec(text)?.[1] ?? main;
+  const pdf = mockPdf(words, {
+    pages,
+    bytes,
+    heavy: text.includes(MOCK_HEAVY_PDF_MARKER),
+    links: text.includes(MOCK_LINKS_MARKER),
+  });
   return text.includes(MOCK_TRUNCATED_PDF_MARKER) ? truncateInXref(pdf) : pdf;
 }
 
@@ -185,7 +223,18 @@ export function createMockArtifacts(host: MockArtifactHost) {
   const sequences = new Map<string, { generation: number; next: number }>();
   let counter = 0;
   const key = (projectId: string, main: string) => `${projectId}\n${main}`;
-  const dto = ({ projectId: _p, bytes: _b, manifest: _m, ...a }: MockArtifact): Artifact => ({ ...a });
+  /** Stale like the backend: some Project file differs from what the Build compiled (disk only). */
+  const isStale = (a: MockArtifact) => {
+    if (host.open() !== a.projectId) return a.stale;
+    const now = new Map(host.files());
+    if (now.size !== a.manifest.size) return true;
+    for (const [path, text] of now) if (a.manifest.get(path) !== text) return true;
+    return false;
+  };
+  const dto = (m: MockArtifact): Artifact => {
+    const { projectId: _p, bytes: _b, manifest: _m, ...a } = m;
+    return { ...a, stale: isStale(m) };
+  };
 
   const emit = (event: string, a: MockArtifact) => {
     const projectId = host.open();
@@ -223,7 +272,10 @@ export function createMockArtifacts(host: MockArtifactHost) {
     }
   };
 
-  const handlers: Pick<Handlers, "artifact_status" | "artifact_get" | "artifact_read_pdf" | "artifact_ack"> = {
+  const handlers: Pick<
+    Handlers,
+    "artifact_status" | "artifact_get" | "artifact_read_pdf" | "artifact_ack" | "artifact_export"
+  > = {
     artifact_status: ({ input }) => {
       needOpen(input.projectId);
       return status(input.projectId, input.mainDocument ?? host.mainDocument(input.projectId));
@@ -261,6 +313,23 @@ export function createMockArtifacts(host: MockArtifactHost) {
         host.rejected(a.buildId);
       }
       return status(a.projectId, a.mainDocument);
+    },
+    // M5-02: the "native save dialog" answers `__LATEX_EDITOR_MOCK_EXPORT__`
+    // (a path, or null for Cancel); by default the Project Folder.
+    artifact_export: ({ input }) => {
+      needOpen(input.projectId);
+      const a = all.get(input.artifactId);
+      if (!a || a.projectId !== input.projectId) throw err("NOT_FOUND", "artifact.notFound");
+      if (lastGood.get(key(a.projectId, a.mainDocument)) !== a.id) throw err("CONFLICT", "artifact.notLastGood");
+      const g = globalThis as {
+        __LATEX_EDITOR_MOCK_EXPORT__?: string | null;
+        __LATEX_EDITOR_MOCK_EXPORTS__?: { artifactId: string; suggested: string }[];
+      };
+      const stem = a.mainDocument.slice(a.mainDocument.lastIndexOf("/") + 1).replace(/\.tex$/i, "");
+      g.__LATEX_EDITOR_MOCK_EXPORTS__?.push({ artifactId: a.id, suggested: `${stem}.pdf` });
+      const chosen =
+        g.__LATEX_EDITOR_MOCK_EXPORT__ === undefined ? `/Users/demo/Demo/${stem}.pdf` : g.__LATEX_EDITOR_MOCK_EXPORT__;
+      return chosen === null ? null : { path: chosen };
     },
   };
 

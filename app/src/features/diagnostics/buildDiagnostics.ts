@@ -24,6 +24,8 @@ export interface BuildSummary {
   status: BuildDiagnostics["status"];
   errorCode: string | null;
   failedTool: string | null;
+  /** Where a failure is explained: Problems or the Build log (APP_FLOW §4). */
+  explainedIn: "problems" | "log";
 }
 
 interface BuildDiagnosticsStore {
@@ -40,6 +42,37 @@ interface BuildDiagnosticsStore {
 
 /** Failures that end a Build before latexmk runs: no log to look at. */
 const BEFORE_RUN = new Set(["LIMIT_EXCEEDED", "CONFLICT", "NOT_FOUND", "PATH_DENIED", "IO_ERROR", "INVALID_ARGUMENT"]);
+
+/**
+ * Where a failed Build is explained (M4-04): Problems when its log has errors,
+ * it failed before latexmk ran or a named tool failed; the Build log otherwise
+ * (a timeout, no PDF).
+ */
+function explainedIn(p: BuildDiagnostics): "problems" | "log" {
+  const inProblems =
+    p.diagnostics.some((d) => d.severity === "error") ||
+    !!p.failedTool ||
+    BEFORE_RUN.has(p.errorCode ?? "") ||
+    p.errorCode === "INTERNAL";
+  return inProblems ? "problems" : "log";
+}
+
+/**
+ * Opens the bottom panel where Build `buildId`'s failure is explained (the PDF
+ * pane's failed banner, M5-02): by the rule above when its diagnostics are the
+ * ones shown, the Build log otherwise (its candidate was rejected after it
+ * ended, or its diagnostics were replaced).
+ */
+export function showBuildFailure(buildId: string | null): void {
+  useWorkspaceUi.setState({ bottomVisible: true, bottomTab: failureTab(buildId) });
+}
+
+/** The bottom tab `showBuildFailure` opens for Build `buildId` (Problems for null), so its button can say which. */
+export function failureTab(buildId: string | null): "problems" | "log" {
+  if (buildId === null) return "problems";
+  const build = useBuildDiagnostics.getState().build;
+  return build && build.buildId === buildId ? build.explainedIn : "log";
+}
 
 /** The compiled text of open, unchanged files: positions are mapped from it. */
 const bases = new Map<string, Text>();
@@ -96,7 +129,13 @@ export const useBuildDiagnostics = create<BuildDiagnosticsStore>((set, get) => (
         stale: false,
       });
     set({
-      build: { buildId: p.buildId, status: p.status, errorCode: p.errorCode, failedTool: p.failedTool },
+      build: {
+        buildId: p.buildId,
+        status: p.status,
+        errorCode: p.errorCode,
+        failedTool: p.failedTool,
+        explainedIn: explainedIn(p),
+      },
       items,
       compiled,
     });
@@ -166,12 +205,7 @@ export function useBuildDiagnosticsStream(projectId: string | undefined) {
               ? status.last.trigger
               : "manual";
         if (trigger === "auto" && before?.status === "failed") return;
-        const inProblems =
-          p.diagnostics.some((d) => d.severity === "error") ||
-          !!p.failedTool ||
-          BEFORE_RUN.has(p.errorCode ?? "") ||
-          p.errorCode === "INTERNAL";
-        useWorkspaceUi.setState({ bottomVisible: true, bottomTab: inProblems ? "problems" : "log" });
+        useWorkspaceUi.setState({ bottomVisible: true, bottomTab: explainedIn(p) });
       }),
     );
     // Files that aren't open: a change on disk makes their diagnostics stale.

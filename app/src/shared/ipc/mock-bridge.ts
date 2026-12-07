@@ -1,3 +1,4 @@
+import { allowedExternalUrl, normalizeExternalUrl } from "@/shared/lib/externalUrl";
 import { localStore } from "@/shared/storage/localStore";
 import type { IpcBridge } from "./bridge";
 import type { Args, Command, Result } from "./commands";
@@ -20,6 +21,7 @@ import type { SaveResult } from "./generated/SaveResult";
 import type { SessionState } from "./generated/SessionState";
 import type { Settings } from "./generated/Settings";
 import type { ToolchainReport } from "./generated/ToolchainReport";
+import type { ViewerState } from "./generated/ViewerState";
 import type { WorkspaceState } from "./generated/WorkspaceState";
 import { createMockArtifacts } from "./mock-artifacts";
 import { followLog, type MockCompile, type MockLog, mockCompile, mockLog, writeStep } from "./mock-build";
@@ -46,6 +48,12 @@ let bridgeEpoch = 0;
 
 const BUILD_STATE = "workspace://build-state";
 const DIAGNOSTICS = "workspace://diagnostics";
+const FS_CHANGED = "workspace://fs-changed";
+
+/** `globalThis.__LATEX_EDITOR_MOCK_DISK__` (mock only): another program writes a Project file. */
+interface MockDisk {
+  write(path: string, text: string): void;
+}
 
 /**
  * True while `globalThis.__LATEX_EDITOR_MOCK_HOLD_BUILD__` is set: mock Builds
@@ -179,6 +187,24 @@ export function defaultHandlers(): Handlers {
   ]);
   // Plays an external editor: externo.tex changes on disk right after it is first read.
   let externalEditDone = false;
+  // M5-02: an e2e test plays another program writing a file of the open Project:
+  // the disk changes and the watcher reports it (`workspace://fs-changed`).
+  let fsSequence = { generation: -1, next: 0 };
+  (globalThis as { __LATEX_EDITOR_MOCK_DISK__?: MockDisk }).__LATEX_EDITOR_MOCK_DISK__ = {
+    write(path, text) {
+      if (!open) return;
+      contents.set(path, text);
+      tree.set(path, "file");
+      if (fsSequence.generation !== generation) fsSequence = { generation, next: 0 };
+      mockEmit(FS_CHANGED, {
+        projectId: open,
+        workspaceGeneration: generation,
+        sequence: fsSequence.next++,
+        emittedAt: "2026-12-06T10:00:00Z",
+        payload: { changes: [{ path, kind: "file", diskHash: hashOf(text) }], rescan: false },
+      });
+    },
+  };
   let lspSink: unknown = null;
   const save = (input: SaveInput): SaveResult => {
     needOpen(input.projectId);
@@ -835,7 +861,60 @@ export function defaultHandlers(): Handlers {
       console.warn("csp-violation", violation);
       return null;
     },
+    // M5-02: the viewer state per Main Document, kept in localStorage per Project
+    // so a reload of the page ("restart") finds it, validated like the backend.
+    viewer_state_get: ({ projectId }) => {
+      needOpen(projectId);
+      try {
+        const v: unknown = JSON.parse(localStore.getItem(`${VIEWER_KEY}.${projectId}`) ?? "{}");
+        return { viewers: isViewerMap(v) ? v : {} };
+      } catch {
+        return { viewers: {} };
+      }
+    },
+    viewer_state_put: ({ input }) => {
+      needOpen(input.projectId);
+      if (!isViewerMap(input.viewers)) throw invalid("viewers", "not a valid viewer state map");
+      localStore.setItem(`${VIEWER_KEY}.${input.projectId}`, JSON.stringify(input.viewers));
+      return null;
+    },
+    // M5-02: records what would be opened (the backend opens it in the system's handler).
+    system_open_url: ({ input }) => {
+      // Like the backend: allowed, and already normalized (exactly what the confirmation showed).
+      if (allowedExternalUrl(input.url) === null || normalizeExternalUrl(input.url)?.href !== input.url)
+        throw { code: "INVALID_ARGUMENT", messageKey: "link.notAllowed", retryable: false } satisfies AppError;
+      (globalThis as { __LATEX_EDITOR_MOCK_OPENED_URLS__?: string[] }).__LATEX_EDITOR_MOCK_OPENED_URLS__?.push(
+        input.url,
+      );
+      return null;
+    },
   };
+}
+
+const VIEWER_KEY = "latex-editor.mock.viewer";
+const MAX_VIEWERS = 256;
+
+/** The `viewer_state_put` rules of the backend: `.tex` keys, page 1..100000, offset 0..1, zoom 25–400 % or a fit mode. */
+function isViewerMap(v: unknown): v is ViewerState["viewers"] {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return false;
+  const entries = Object.entries(v);
+  if (entries.length > MAX_VIEWERS) return false;
+  const finite = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n);
+  return entries.every(([k, p]) => {
+    if (!k.toLowerCase().endsWith(".tex") || k.startsWith("/") || k.split("/").some((c) => c === "" || c === ".."))
+      return false;
+    const { page, offset, zoom } = (p ?? {}) as Record<string, unknown>;
+    return (
+      typeof page === "number" &&
+      Number.isInteger(page) &&
+      page >= 1 &&
+      page <= 100_000 &&
+      finite(offset) &&
+      offset >= 0 &&
+      offset <= 1 &&
+      (zoom === "fitWidth" || zoom === "fitPage" || (finite(zoom) && zoom >= 0.25 && zoom <= 4))
+    );
+  });
 }
 
 export function createMockBridge(overrides: Partial<Handlers> = {}) {

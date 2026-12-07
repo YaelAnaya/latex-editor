@@ -103,6 +103,11 @@ impl CacheManager {
         Self { root }
     }
 
+    /// The app cache root (`<appCache>`).
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
     pub fn project_dir(&self, project: &ProjectId) -> PathBuf {
         self.root.join("projects").join(project.as_str())
     }

@@ -112,3 +112,54 @@ pub struct RecoveryDraft {
     pub bom: bool,
     pub updated_at: String,
 }
+
+/// How the PDF viewer scales pages when it follows the pane's size
+/// (`session.viewer_json`, M5-02): a fit mode is recomputed on every resize.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum FitMode {
+    FitWidth,
+    FitPage,
+}
+
+/// The zoom of one Main Document's PDF: a fit mode or a fixed scale
+/// (1 = 100 %, within 0.25..=4).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
+#[serde(untagged)]
+#[ts(export)]
+pub enum ViewerZoom {
+    Fit(FitMode),
+    Scale(f64),
+}
+
+/// Where the PDF of one Main Document was left (BACKEND_SCHEMA §2
+/// `viewer_json`): the one-based page at the top of the view, the fraction
+/// of that page's height scrolled past (0..=1) and the zoom.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export)]
+pub struct ViewerPosition {
+    pub page: u32,
+    pub offset: f64,
+    pub zoom: ViewerZoom,
+}
+
+/// Result of `viewer_state_get`: the viewer state per Main Document
+/// (Project-relative `.tex` path), as stored in `session.viewer_json`.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export)]
+pub struct ViewerState {
+    pub viewers: std::collections::BTreeMap<String, ViewerPosition>,
+}
+
+/// Input of `viewer_state_put`: replaces the whole map of the open Project
+/// (`session_put` never changes it).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export)]
+pub struct ViewerStatePut {
+    pub project_id: String,
+    pub viewers: std::collections::BTreeMap<String, ViewerPosition>,
+}

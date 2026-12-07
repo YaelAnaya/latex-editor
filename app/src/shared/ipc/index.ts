@@ -22,6 +22,7 @@ import type { ProjectSettingsPatch } from "./generated/ProjectSettingsPatch";
 import type { SaveInput } from "./generated/SaveInput";
 import type { SessionState } from "./generated/SessionState";
 import type { SettingsPatch } from "./generated/SettingsPatch";
+import type { ViewerStatePut } from "./generated/ViewerStatePut";
 import { createMockBridge } from "./mock-bridge";
 import { tauriBridge } from "./tauri-bridge";
 
@@ -127,6 +128,20 @@ export const ipc = {
   /** `{ media, crop, rotate }` per page of an Artifact's PDF (M5-03), for the SyncTeX ↔ PDF.js transform. */
   artifactPageBoxes: (projectId: string, artifactId: string) =>
     call("artifact_page_boxes", { input: { projectId, artifactId } }),
+  /**
+   * M5-02: writes a copy of an Artifact's PDF (only the Last Good Artifact of
+   * its Main Document, `CONFLICT` otherwise) where the native save dialog the
+   * backend shows says. Null when the dialog was canceled. No path crosses IPC
+   * from here.
+   */
+  artifactExport: (projectId: string, artifactId: string) =>
+    call("artifact_export", { input: { projectId, artifactId } }),
+  /** M5-02: the PDF viewer's position and zoom per Main Document of the open Project. */
+  viewerStateGet: (projectId: string) => call("viewer_state_get", { projectId }),
+  /** M5-02: replaces the open Project's viewer state map (validated again by the backend). */
+  viewerStatePut: (input: ViewerStatePut) => call("viewer_state_put", { input }),
+  /** M5-02: opens a link the user confirmed; the backend allows only http, https and mailto. */
+  systemOpenUrl: (url: string) => call("system_open_url", { input: { url } }),
 };
 
 /** Build diagnostics stream (contract `DIAGNOSTICS_EVENT`, M4-04). */
@@ -196,8 +211,10 @@ export type { DocumentSnapshot } from "./generated/DocumentSnapshot";
 export type { Engine } from "./generated/Engine";
 export type { ErrorCode } from "./generated/ErrorCode";
 export type { EventEnvelope } from "./generated/EventEnvelope";
+export type { ExportResult } from "./generated/ExportResult";
 export type { FileEntry } from "./generated/FileEntry";
 export type { FileKind } from "./generated/FileKind";
+export type { FitMode } from "./generated/FitMode";
 export type { FsChange } from "./generated/FsChange";
 export type { FsChanged } from "./generated/FsChanged";
 export type { LanguagePreference } from "./generated/LanguagePreference";
@@ -225,4 +242,8 @@ export type { SyncLocation } from "./generated/SyncLocation";
 export type { ThemePreference } from "./generated/ThemePreference";
 export type { ToolchainReport } from "./generated/ToolchainReport";
 export type { ToolStatus } from "./generated/ToolStatus";
+export type { ViewerPosition } from "./generated/ViewerPosition";
+export type { ViewerState } from "./generated/ViewerState";
+export type { ViewerStatePut } from "./generated/ViewerStatePut";
+export type { ViewerZoom } from "./generated/ViewerZoom";
 export type { WorkspaceState } from "./generated/WorkspaceState";

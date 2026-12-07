@@ -10,6 +10,7 @@ mod files_cmds;
 mod lsp_cmds;
 mod session_cmds;
 mod sync_cmds;
+mod system_cmds;
 mod workspace_cmds;
 
 use application::app_info::app_info as describe;
@@ -432,7 +433,11 @@ pub fn run() {
             build_log_cmds::build_logs,
             sync_cmds::sync_forward,
             sync_cmds::sync_inverse,
-            sync_cmds::artifact_page_boxes
+            sync_cmds::artifact_page_boxes,
+            artifact_cmds::artifact_export,
+            session_cmds::viewer_state_get,
+            session_cmds::viewer_state_put,
+            system_cmds::system_open_url
         ])
         // Closing the window or quitting first lets the frontend resolve unsaved
         // changes and flush Recovery Drafts and the session (APP_FLOW §7).

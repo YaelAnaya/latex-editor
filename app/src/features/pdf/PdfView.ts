@@ -1,40 +1,85 @@
-// The page surface of the PDF viewer (M5-01): one container per page in a
-// continuous vertical scroll, a canvas only for the pages in the render
-// window (the page in view ±2, `layout.ts`), each painted by a cancellable
-// PDF.js `RenderTask`. Imperative on purpose: scrolling never re-renders
-// React. A page whose size isn't known yet uses the first page's size; when
-// its own arrives the page at the top of the view stays where it is.
+// The page surface of the PDF viewer (M5-01, zoom and position M5-02): one
+// container per page in a continuous vertical scroll, a canvas only for the
+// pages in the render window (the page in view ±2, `layout.ts`), each painted
+// by a cancellable PDF.js `RenderTask`, with its text layer and links
+// (`layers`) created once it is painted and dropped with it. Imperative on
+// purpose: scrolling never re-renders React. A page whose size isn't known
+// yet uses the first page's size; when its own arrives the page at the top of
+// the view stays where it is.
 
 import {
   anchoredScrollTop,
   canvasSize,
-  fitWidthScale,
+  clampPosition,
   layoutPages,
   MAX_CANVAS_PIXELS,
   PAGE_PADDING,
+  positionAt,
   renderWindow,
   type Size,
+  scrollTopFor,
+  type ViewPosition,
   visiblePages,
 } from "./layout";
 import { countCancellation, isRenderingCancelled, type PdfDocument, type PdfPage, type PdfRenderTask } from "./pdfjs";
+import { DEFAULT_ZOOM, scaleFor, type Zoom } from "./zoom";
+
+/** What a page's extra layers (text, links) are built from, once its canvas is painted. */
+export interface PageLayerContext {
+  /** Zero-based page. */
+  index: number;
+  page: PdfPage;
+  el: HTMLDivElement;
+  /** PDF.js's own viewport object at the current scale (CSS pixels). */
+  viewport: ReturnType<PdfPage["getViewport"]>;
+  scale: number;
+}
+
+export interface PageLayers {
+  /** The page left the render window, the scale changed or the view went away. */
+  dispose(): void;
+}
+
+/** What the view reports after each scroll, zoom or resize. */
+export interface ViewState {
+  /** The page under the centre of the view (one-based): the page field. */
+  page: number;
+  /** What is stored per Main Document. */
+  position: ViewPosition;
+  scale: number;
+  zoom: Zoom;
+  count: number;
+}
 
 export interface PdfViewOptions {
   /** Accessible name of page `n` (1-based) of `count`. */
   pageLabel(n: number, count: number): string;
-  /** Page 1 was painted for the first time. */
+  /** The pages at the starting position were painted for the first time. */
   onFirstPaint?(): void;
   /** Reading or rendering failed for a reason other than cancellation. */
   onError?(error: unknown): void;
   /**
    * Built while another view still shows the previous document: the pages
-   * stay invisible (laid out from the top) until page 1 is painted, or fails,
-   * then `onReveal` runs (the caller removes the old view) and they appear.
+   * stay invisible until the pages at the starting position are painted, or
+   * one fails, then `onReveal` runs (the caller removes the old view) and
+   * they appear at that position (no blank frame, no jump to the top).
    */
   hidden?: boolean;
   onReveal?(): void;
   /** Rejects when the document's bytes can't be read any more (`PdfLoad.failed`). */
   failed?: Promise<never>;
   maxCanvasPixels?: number;
+  /** The zoom to start with (M5-02); fit width by default. */
+  zoom?: Zoom;
+  /**
+   * Where to start (page clamped to the document, M5-02). A hidden view asks
+   * again when it is revealed, so it lands where the old view was then.
+   */
+  position?: () => ViewPosition | null;
+  /** The view moved, zoomed or was resized (not while hidden or replaced). */
+  onView?(state: ViewState): void;
+  /** Builds a painted page's text layer and links. */
+  layers?(ctx: PageLayerContext): PageLayers | null;
 }
 
 interface Slot {
@@ -44,6 +89,7 @@ interface Slot {
   page: PdfPage | null;
   canvas: HTMLCanvasElement | null;
   task: PdfRenderTask | null;
+  layers: PageLayers | null;
   /** The scale and device pixel ratio `canvas` was painted at. */
   scale: number;
   dpr: number;
@@ -60,6 +106,7 @@ export class PdfView {
   private readonly inner: HTMLDivElement;
   private readonly slots: Slot[];
   private scale = 1;
+  private zoomValue: Zoom;
   private dpr = devicePixelRatio();
   private tops: number[] = [];
   private heights: number[] = [];
@@ -71,6 +118,10 @@ export class PdfView {
   private hidden: boolean;
   private firstPainted = false;
   private viewWidth = 0;
+  private viewHeight = 0;
+  /** Where a hidden view will be shown (its `scrollTop` once revealed). */
+  private target = 0;
+  private reported = "";
   private readonly resize: ResizeObserver | null;
   private dprQuery: MediaQueryList | null = null;
   private readonly failed: Promise<never>;
@@ -83,24 +134,37 @@ export class PdfView {
   ) {
     this.failed = options.failed ?? never;
     this.hidden = options.hidden === true;
+    this.zoomValue = options.zoom ?? DEFAULT_ZOOM;
     this.inner = document.createElement("div");
     this.inner.className = this.hidden ? "invisible absolute top-0 left-0" : "relative";
     this.slots = Array.from({ length: doc.numPages }, (_, i) => {
       const el = document.createElement("div");
-      el.className = "absolute overflow-hidden bg-white shadow-sm ring-1 ring-black/10";
+      el.className = "pdf-page absolute overflow-hidden bg-white shadow-sm ring-1 ring-black/10";
       el.dataset.page = String(i + 1);
       el.dataset.state = "placeholder";
-      // A group, not an image: the text layer and links of M5-02 go inside.
+      // A group, not an image: the text layer and the links are inside.
       el.setAttribute("role", "group");
       el.setAttribute("aria-label", options.pageLabel(i + 1, doc.numPages));
       this.inner.append(el);
-      return { el, size: null, page: null, canvas: null, task: null, scale: 0, dpr: 0, token: 0 };
+      return {
+        el,
+        size: null,
+        page: null,
+        canvas: null,
+        task: null,
+        layers: null,
+        scale: 0,
+        dpr: 0,
+        token: 0,
+      };
     });
     scroller.append(this.inner);
-    if (!this.hidden) scroller.scrollTop = 0;
     this.viewWidth = scroller.clientWidth;
-    this.scale = fitWidthScale(this.viewWidth, firstPage.width);
+    this.viewHeight = scroller.clientHeight;
+    this.scale = this.scaleNow();
     this.layout();
+    this.target = this.startTop();
+    if (!this.hidden) scroller.scrollTop = this.target;
     scroller.addEventListener("scroll", this.schedule, { passive: true });
     this.resize =
       typeof ResizeObserver === "undefined"
@@ -111,6 +175,70 @@ export class PdfView {
     this.resize?.observe(scroller);
     this.watchDpr();
     this.update();
+  }
+
+  get count(): number {
+    return this.slots.length;
+  }
+
+  /** Replaced by a newer view (its pages stay on screen until that one shows) or destroyed. */
+  get retired(): boolean {
+    return this.frozen || this.destroyed;
+  }
+
+  get zoom(): Zoom {
+    return this.zoomValue;
+  }
+
+  get currentScale(): number {
+    return this.scale;
+  }
+
+  /** Where the view is now (what is stored per Main Document). */
+  position(): ViewPosition {
+    return positionAt(this.tops, this.heights, this.scrollTop());
+  }
+
+  /** Page `index`'s size at scale 1 (points; the first page's until it is read). */
+  pageSize(index: number): Size {
+    return this.slots[index]?.size ?? this.firstPage;
+  }
+
+  /** The page under the centre of the view (one-based). */
+  currentPage(): number {
+    const v = visiblePages(this.tops, this.heights, this.scrollTop(), this.scroller.clientHeight);
+    return (v?.current ?? 0) + 1;
+  }
+
+  /** Shows `p` (page clamped to the document). */
+  goTo(p: ViewPosition): void {
+    if (this.destroyed || this.frozen) return;
+    const top = scrollTopFor(this.tops, this.heights, p);
+    if (this.hidden) this.target = top;
+    else this.scroller.scrollTop = top;
+    this.schedule();
+  }
+
+  /**
+   * Scrolls so that `top..top+height` (CSS pixels inside page `index`) is in
+   * view, a third of the way down, unless it already is.
+   */
+  reveal(index: number, top: number, height: number): void {
+    if (this.destroyed || this.frozen || this.hidden) return;
+    const y = (this.tops[index] ?? 0) + top;
+    const view = this.scroller.clientHeight;
+    const now = this.scroller.scrollTop;
+    if (y >= now && y + height <= now + view) return;
+    this.scroller.scrollTop = Math.max(0, y - view / 3);
+    this.schedule();
+  }
+
+  /** A new zoom: the page at the top of the view keeps the same fraction in view. */
+  setZoom(zoom: Zoom): void {
+    if (this.destroyed || this.frozen) return;
+    this.zoomValue = zoom;
+    this.applyScale(this.scaleNow());
+    this.report(true);
   }
 
   /** Cancels every render, frees every canvas and removes the pages. */
@@ -147,6 +275,18 @@ export class PdfView {
     this.dprQuery = null;
   }
 
+  /** The scale the zoom means in the current view (fit modes follow its size). */
+  private scaleNow(): number {
+    const view = { width: this.scroller.clientWidth, height: this.scroller.clientHeight };
+    return scaleFor(this.zoomValue, view, this.firstPage);
+  }
+
+  /** The `scrollTop` of the starting position (the top without one). */
+  private startTop(): number {
+    const p = this.options.position?.();
+    return p ? scrollTopFor(this.tops, this.heights, clampPosition(p, this.slots.length)) : 0;
+  }
+
   /** One update per frame, whatever asked for it (scroll, a page's size, the DPR). */
   private readonly schedule = () => {
     if (this.frame || this.destroyed || this.frozen) return;
@@ -172,19 +312,27 @@ export class PdfView {
 
   private onResize() {
     const width = this.scroller.clientWidth;
-    if (width === this.viewWidth) {
+    const height = this.scroller.clientHeight;
+    // Fit page follows the height too; every other zoom only the width (centring).
+    const matters = width !== this.viewWidth || (this.zoomValue === "fitPage" && height !== this.viewHeight);
+    if (!matters) {
+      this.viewHeight = height;
       this.schedule();
       return;
     }
     clearTimeout(this.resizeTimer);
-    this.resizeTimer = setTimeout(() => this.applyWidth(), RESIZE_DEBOUNCE_MS);
+    this.resizeTimer = setTimeout(() => this.applySize(), RESIZE_DEBOUNCE_MS);
   }
 
-  private applyWidth() {
+  private applySize() {
     if (this.destroyed || this.frozen) return;
-    const width = this.scroller.clientWidth;
-    this.viewWidth = width;
-    const scale = fitWidthScale(width, this.firstPage.width);
+    this.viewWidth = this.scroller.clientWidth;
+    this.viewHeight = this.scroller.clientHeight;
+    this.applyScale(this.scaleNow());
+    this.report(true);
+  }
+
+  private applyScale(scale: number) {
     if (Math.abs(scale - this.scale) < 0.001) {
       this.layout();
       this.schedule();
@@ -198,15 +346,15 @@ export class PdfView {
       this.release(i);
     });
     this.layout();
-    if (!this.hidden) {
-      this.scroller.scrollTop = anchoredScrollTop(before, { tops: this.tops, heights: this.heights }, scrollTop, true);
-    }
+    const next = anchoredScrollTop(before, { tops: this.tops, heights: this.heights }, scrollTop, true);
+    if (this.hidden) this.target = next;
+    else this.scroller.scrollTop = next;
     this.update();
   }
 
-  /** Where the view is: a hidden view starts at the top, whatever the old one shows. */
+  /** Where the view is: a hidden view is where it will be shown. */
   private scrollTop() {
-    return this.hidden ? 0 : this.scroller.scrollTop;
+    return this.hidden ? this.target : this.scroller.scrollTop;
   }
 
   /** Sizes and positions every page container (CSS pixels) for the current scale. */
@@ -228,6 +376,10 @@ export class PdfView {
       st.left = `${Math.max(PAGE_PADDING, (contentWidth - s.width) / 2)}px`;
       st.width = `${s.width}px`;
       st.height = `${s.height}px`;
+      // The text layer's size and font scale (PDF.js's `pdf_viewer.css` variables).
+      st.setProperty("--total-scale-factor", String(this.scale));
+      st.setProperty("--scale-round-x", "1px");
+      st.setProperty("--scale-round-y", "1px");
     });
   }
 
@@ -248,7 +400,8 @@ export class PdfView {
     const scrollTop = this.scrollTop();
     this.layout();
     const next = anchoredScrollTop(before, { tops: this.tops, heights: this.heights }, scrollTop);
-    if (!this.hidden && next !== scrollTop) this.scroller.scrollTop = next;
+    if (this.hidden) this.target = next;
+    else if (next !== scrollTop) this.scroller.scrollTop = next;
     this.schedule();
   }
 
@@ -268,15 +421,47 @@ export class PdfView {
     // The page in view first, then outwards.
     order.sort((a, b) => Math.abs(a - view.current) - Math.abs(b - view.current));
     for (const i of order) this.paint(i);
+    this.report();
   }
 
-  /** Shows a hidden view: the caller removes the old one, the pages appear from the top. */
-  private reveal() {
+  /** Tells the pane where the view is, when something changed (`force`: zoom or size). */
+  private report(force = false) {
+    if (this.hidden || this.destroyed || this.frozen || !this.options.onView) return;
+    const position = this.position();
+    const state: ViewState = {
+      page: this.currentPage(),
+      position,
+      scale: this.scale,
+      zoom: this.zoomValue,
+      count: this.slots.length,
+    };
+    const key = `${state.page}:${position.page}:${position.offset.toFixed(4)}:${state.scale}:${state.zoom}`;
+    if (!force && key === this.reported) return;
+    this.reported = key;
+    this.options.onView(state);
+  }
+
+  /** Every page in view at the starting position is painted (or failed): the view can be shown. */
+  private startPainted(): boolean {
+    const v = visiblePages(this.tops, this.heights, this.scrollTop(), this.scroller.clientHeight);
+    if (!v) return true;
+    for (let i = v.first; i <= v.last; i++) {
+      const s = this.slots[i]?.el.dataset.state;
+      if (s !== "rendered" && s !== "error") return false;
+    }
+    return true;
+  }
+
+  /** Shows a hidden view where it was meant to be: the caller removes the old one. */
+  private show() {
     if (!this.hidden || this.destroyed) return;
+    // Asked before the old view goes: where it is now is where this one appears.
+    const p = this.options.position?.();
+    const top = p ? scrollTopFor(this.tops, this.heights, clampPosition(p, this.slots.length)) : this.target;
     this.hidden = false;
     this.options.onReveal?.();
     this.inner.className = "relative";
-    this.scroller.scrollTop = 0;
+    this.scroller.scrollTop = top;
     this.schedule();
   }
 
@@ -290,6 +475,8 @@ export class PdfView {
       countCancellation();
       slot.task = null;
     }
+    slot.layers?.dispose();
+    slot.layers = null;
     if (slot.canvas) {
       // A zero-sized canvas gives its backing store back to WebKit at once.
       slot.canvas.width = 0;
@@ -300,6 +487,13 @@ export class PdfView {
     slot.scale = 0;
     slot.page?.cleanup();
     slot.el.dataset.state = "placeholder";
+  }
+
+  private firstPaintDone() {
+    if (this.firstPainted || !this.startPainted()) return;
+    this.firstPainted = true;
+    this.show();
+    this.options.onFirstPaint?.();
   }
 
   private paint(i: number) {
@@ -317,7 +511,8 @@ export class PdfView {
         slot.page = page;
         const own = page.getViewport({ scale: 1 });
         this.measured(i, { width: own.width, height: own.height });
-        const viewport = page.getViewport({ scale: this.scale });
+        const scale = this.scale;
+        const viewport = page.getViewport({ scale });
         const dims = canvasSize(
           viewport.width,
           viewport.height,
@@ -328,9 +523,9 @@ export class PdfView {
         canvas.className = "absolute inset-0 block h-full w-full";
         canvas.width = dims.width;
         canvas.height = dims.height;
-        slot.el.append(canvas);
+        slot.el.prepend(canvas);
         slot.canvas = canvas;
-        slot.scale = this.scale;
+        slot.scale = scale;
         slot.dpr = this.dpr;
         // DPR only sizes the canvas: the viewport (CSS pixels) is the geometry.
         const transform = dims.scaleX !== 1 || dims.scaleY !== 1 ? [dims.scaleX, 0, 0, dims.scaleY, 0, 0] : undefined;
@@ -343,16 +538,14 @@ export class PdfView {
         }
         if (stale()) return;
         slot.el.dataset.state = "rendered";
-        if (i === 0 && !this.firstPainted) {
-          this.firstPainted = true;
-          this.reveal();
-          this.options.onFirstPaint?.();
-        }
+        slot.layers = this.options.layers?.({ index: i, page, el: slot.el, viewport, scale }) ?? null;
+        this.firstPaintDone();
       } catch (e) {
         if (isRenderingCancelled(e) || stale()) return;
         slot.el.dataset.state = "error";
         // Nothing to wait for: show what there is (and the error) rather than the old document.
-        this.reveal();
+        this.firstPainted = true;
+        this.show();
         this.options.onError?.(e);
       }
     })();

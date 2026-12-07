@@ -6,6 +6,7 @@ import { useEditor } from "@/features/editor/editorStore";
 import { type RecoveryItem, sameText, useRecovery } from "@/features/editor/recoveryStore";
 import { getBuffer, onBufferEvent, scrollTopOf } from "@/features/editor/registry";
 import { disconnectLsp } from "@/features/lsp/client";
+import { flushViewerState } from "@/features/pdf/viewerState";
 import { type DocumentSnapshot, IpcError, ipc, type RecoveryDraft, type SessionState } from "@/shared/ipc";
 import { useWorkspace } from "@/shared/workspace/workspaceStore";
 import { useWorkspaceUi } from "./workspaceStore";
@@ -170,10 +171,11 @@ export function endSession() {
   useEditor.getState().reset();
 }
 
-/** Normal close: every Recovery Draft and the session reach the database. */
+/** Normal close: every Recovery Draft, the session and the PDF viewer state reach the database. */
 export async function persistNow() {
   await flushDrafts();
   await saveSession();
+  await flushViewerState();
 }
 
 // Buffers report edits, selection moves and saves; tabs and panels are watched here.

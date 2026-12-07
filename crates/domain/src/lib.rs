@@ -4,6 +4,7 @@
 pub mod build;
 pub mod document;
 pub mod ids;
+pub mod link;
 pub mod logparse;
 pub mod magic;
 pub mod paths;
@@ -15,3 +16,4 @@ pub mod synctex;
 pub mod template;
 pub mod toolchain;
 pub mod trust;
+pub mod viewer;

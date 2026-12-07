@@ -39,7 +39,7 @@ function recorded(overrides: Partial<Handlers> = {}) {
 const lastGood = () => useArtifacts.getState().status?.lastGood ?? null;
 
 describe("PDF.js candidate validation (M4-05, kept by the M5-01 viewer)", () => {
-  it("opens each candidate through ranged binary IPC and acks it; the pane names the last successful build", async () => {
+  it("opens each candidate through ranged binary IPC and acks it; no banner while the last Build succeeded", async () => {
     // A PDF larger than one PDF.js chunk, so it is read in several ranges.
     const big = mockPdf("big");
     const padded = new TextEncoder().encode(`${new TextDecoder().decode(big.slice(0, 9))}%${"x".repeat(3 * CHUNK)}\n`);
@@ -59,8 +59,12 @@ describe("PDF.js candidate validation (M4-05, kept by the M5-01 viewer)", () => 
     expect(r.ranges.every(([b, e]) => e - b <= CHUNK)).toBe(true);
     expect(r.ranges.at(-1)?.[1]).toBe(pdf.length);
     expect(lastGood()).toMatchObject({ mainDocument: "main.tex", viewerValidated: true });
-    expect(await screen.findByText(/^Last successful build: /)).toBeInTheDocument();
     expect(useBuild.getState().status?.last?.status).toBe("succeeded");
+    // M5-02: the "Last successful build" line is gone; the pane says the PDF is ready, with no banner.
+    expect(await screen.findByText("PDF ready, 1 page.")).toBeInTheDocument();
+    expect(document.querySelector('[data-page="1"] canvas')).not.toBeNull();
+    expect(screen.queryByText("Build the Main Document to see the PDF.")).toBeNull();
+    expect(screen.queryByText(/Result of the last successful build/)).toBeNull();
   });
 
   it("a PDF that can't be opened is acked invalid: the Build fails and the Last Good Artifact stays", async () => {
@@ -87,7 +91,8 @@ describe("PDF.js candidate validation (M4-05, kept by the M5-01 viewer)", () => 
     );
     expect(lastGood()?.id).toBe(good?.id);
     expect(await screen.findByText(/PDF is missing or couldn't be opened/)).toBeInTheDocument();
-    expect(screen.getByText(/^Last successful build: /)).toBeInTheDocument();
+    // M5-02: the PDF shown is the Last Good Artifact, and the banner says so.
+    expect(await screen.findByText(/^Result of the last successful build, /)).toBeInTheDocument();
   });
 
   const fake = (over: Partial<Artifact> = {}): Artifact => ({

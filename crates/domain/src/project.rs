@@ -23,6 +23,8 @@ pub struct Session {
     pub project_id: ProjectId,
     pub active_path: Option<String>,
     pub layout_json: String,
+    /// The PDF viewer state per Main Document (M5-02). Written on its own
+    /// (`viewer_state_put`): a session write only seeds it on a new row.
     pub viewer_json: String,
     pub tabs: Vec<SessionTab>,
 }

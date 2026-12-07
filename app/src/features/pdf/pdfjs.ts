@@ -21,6 +21,26 @@ export interface PdfSource {
 export interface PdfViewport {
   width: number;
   height: number;
+  /** PDF user space → viewport (CSS pixels), for the M5-02 link overlay. */
+  convertToViewportPoint?(x: number, y: number): number[];
+}
+
+/** What the search and the text layer read of PDF.js's `TextContent` (marked-content items have no `str`). */
+export interface PdfTextContent {
+  items: { str?: string; hasEOL?: boolean }[];
+}
+
+/** What the link overlay reads of an annotation (`getAnnotations`, PDF.js `AnnotationType.LINK` is 2). */
+export interface PdfAnnotation {
+  annotationType?: number;
+  subtype?: string;
+  rect?: number[];
+  /** An external link PDF.js judged well-formed. */
+  url?: string;
+  /** The raw URI of a link PDF.js didn't accept (checked by our own allowlist). */
+  unsafeUrl?: string;
+  /** An internal destination: a name or an explicit destination array. */
+  dest?: unknown;
 }
 
 /** What the viewer uses of PDF.js's `RenderTask`. */
@@ -36,12 +56,37 @@ export interface PdfPage {
   render(params: { canvas: HTMLCanvasElement; viewport: PdfViewport; transform?: number[] }): PdfRenderTask;
   /** Frees the page's parsed resources once nothing renders it. */
   cleanup(): unknown;
+  /** The page's text (M5-02 text layer and search); absent in some test doubles. */
+  getTextContent?(): Promise<PdfTextContent>;
+  getAnnotations?(params?: { intent?: string }): Promise<PdfAnnotation[]>;
 }
 
 /** What the viewer uses of PDF.js's `PDFDocumentProxy`. */
 export interface PdfDocument {
   numPages: number;
   getPage(pageNumber: number): Promise<PdfPage>;
+  /** A named destination's explicit array (M5-02 internal links). */
+  getDestination?(id: string): Promise<unknown[] | null>;
+  /** The zero-based index of the page a reference points to. */
+  getPageIndex?(ref: { num: number; gen: number }): Promise<number>;
+}
+
+/** A PDF.js `TextLayer` drawn into `container` for one page. */
+export interface PdfTextLayer {
+  render(): Promise<unknown>;
+  cancel(): void;
+  readonly textDivs: HTMLElement[];
+  readonly textContentItemsStr: string[];
+}
+
+/** PDF.js's `TextLayer`, loaded with PDF.js itself (lazily). */
+export async function createTextLayer(params: {
+  textContentSource: PdfTextContent;
+  container: HTMLElement;
+  viewport: PdfViewport;
+}): Promise<PdfTextLayer> {
+  const { TextLayer } = await import("pdfjs-dist");
+  return new TextLayer(params as unknown as ConstructorParameters<typeof TextLayer>[0]) as unknown as PdfTextLayer;
 }
 
 /**
@@ -173,7 +218,8 @@ export const openWithPdfJs: PdfOpener = (source) => {
     range.abort = () => loader.abort();
     // Hardened like the M0-04 spike and the M4-05 harness: no XFA, no system
     // fonts, no scripting (pdf.sandbox is never loaded; the viewer has no
-    // annotation layer, so no links, attachments or actions run). PDF.js's
+    // annotation layer: only `Link` annotations become our own overlay, M5-02,
+    // and no form, attachment or PDF action ever runs). PDF.js's
     // default error handling (no `stopAtErrors`): a page with a broken part
     // (an image, a figure from another tool) is painted as far as it goes,
     // as other viewers do, and never fails the Build. No wasm (D9): the CSP

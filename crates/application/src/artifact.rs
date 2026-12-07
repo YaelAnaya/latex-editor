@@ -422,9 +422,82 @@ pub fn stale(
     }
 }
 
+/// Why `artifact_export` (M5-02) wrote nothing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ExportError {
+    /// No such Artifact in this Project (`NOT_FOUND`).
+    Unknown,
+    /// Not the current Last Good Artifact of its Main Document: a candidate,
+    /// a rejected one or one a newer Last Good Artifact replaced (`CONFLICT`).
+    NotLastGood,
+    /// The chosen name does not end in `.pdf`. Refused rather than appended:
+    /// the dialog never confirmed overwriting the appended name.
+    Extension,
+    /// The chosen path can't be used as given (not absolute, no file name, not
+    /// UTF-8, its folder is missing).
+    InvalidPath(&'static str),
+    /// A destination that must never be written (`PATH_DENIED`): `appCache`
+    /// (inside the app cache, where Artifacts live) or `directory`.
+    Denied(&'static str),
+    /// The copy read back differs from the Artifact's `pdf_sha256` or length.
+    HashMismatch,
+    /// Writing failed; nothing was left behind and an existing file is intact.
+    Failed(String),
+    Storage(AppErrorKind),
+}
+
+impl From<AppErrorKind> for ExportError {
+    fn from(e: AppErrorKind) -> Self {
+        Self::Storage(e)
+    }
+}
+
+/// Only what the viewer shows as the result of the last successful Build can
+/// be exported: the current Last Good Artifact of its Main Document, which
+/// the viewer validated. Checked before the save dialog is shown.
+pub fn exportable(
+    repo: &dyn ArtifactRepository,
+    project: &ProjectId,
+    artifact_id: &str,
+) -> Result<ArtifactRecord, ExportError> {
+    let a = repo
+        .get(project, artifact_id)?
+        .ok_or(ExportError::Unknown)?;
+    let current = repo
+        .last_good(project, &a.root_tex)?
+        .is_some_and(|lg| lg.id == a.id);
+    if !current || !a.viewer_validated {
+        return Err(ExportError::NotLastGood);
+    }
+    Ok(a)
+}
+
+/// The file name the save dialog proposes: `<Main Document stem>.pdf`.
+pub fn export_file_name(root_tex: &str) -> String {
+    let file = root_tex.rsplit('/').next().unwrap_or_default();
+    let stem = match file.rfind('.') {
+        Some(i) if i > 0 => &file[..i],
+        _ => file,
+    };
+    if stem.is_empty() {
+        "document.pdf".to_owned()
+    } else {
+        format!("{stem}.pdf")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_export_name_is_the_main_document_stem() {
+        assert_eq!(export_file_name("main.tex"), "main.pdf");
+        assert_eq!(export_file_name("capítulos/Reporte ñ.tex"), "Reporte ñ.pdf");
+        assert_eq!(export_file_name("a.b.tex"), "a.b.pdf");
+        assert_eq!(export_file_name("noext"), "noext.pdf");
+        assert_eq!(export_file_name(""), "document.pdf");
+    }
 
     fn e(path: &str, sha: &str) -> ManifestEntry {
         ManifestEntry {

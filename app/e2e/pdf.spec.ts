@@ -130,12 +130,10 @@ test("pdf: a Build's candidate is opened over ranged IPC, acked, then shown; a c
   await build(page);
   await painted(page, 1);
   await expect(status(page)).toHaveText("Build: succeeded");
-  await expect(pdfPane(page)).toContainText(/Last successful build: /);
   await expect(pdfPane(page).getByText("PDF ready, 1 page.")).toBeAttached();
   expect(await probe(page, "__LATEX_EDITOR_MOCK_ACKS__")).toEqual(["valid"]);
   expect((await probe(page, "__LATEX_EDITOR_MOCK_READS__")).length).toBeGreaterThan(0);
   const before = await screenOf(page);
-  const text = await pdfPane(page).textContent();
 
   // The next Build's PDF is corrupt: PDF.js can't open it, the ack is
   // `invalid`, the Build fails and the pages on screen don't change.
@@ -144,7 +142,10 @@ test("pdf: a Build's candidate is opened over ranged IPC, acked, then shown; a c
   await expect(page.getByText(/PDF is missing or couldn't be opened/)).toBeVisible({ timeout: 10_000 });
   await expect(status(page)).toHaveText("Build: failed");
   expect(await probe(page, "__LATEX_EDITOR_MOCK_ACKS__")).toEqual(["valid", "invalid"]);
-  await expect(pdfPane(page)).toHaveText(text ?? "");
+  // M5-02: the pages are the Last Good Artifact's, and the banner says so.
+  await expect(pdfPane(page).getByText(/^Result of the last successful build, /)).toBeVisible();
+  // A rejected PDF is explained in the Build log, and the action says so.
+  await expect(pdfPane(page).getByRole("button", { name: "View build log" })).toBeVisible();
   expect(await screenOf(page)).toEqual(before);
   await expectCleanConsole(page);
 });

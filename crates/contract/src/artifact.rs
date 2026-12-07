@@ -102,3 +102,15 @@ pub struct ArtifactAck {
     pub artifact_id: String,
     pub verdict: ArtifactVerdict,
 }
+
+/// Result of `artifact_export` (M5-02): where the copy of the PDF was
+/// written, as chosen in the native save dialog; `artifact_export` answers
+/// null when the dialog was canceled. Its input is [`ArtifactGetInput`]: the
+/// destination never comes from the renderer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ExportResult {
+    /// Absolute path of the exported file.
+    pub path: String,
+}

@@ -21,6 +21,7 @@ import type { DocumentSnapshot } from "./generated/DocumentSnapshot";
 import type { DraftAck } from "./generated/DraftAck";
 import type { DraftDiscard } from "./generated/DraftDiscard";
 import type { DraftPut } from "./generated/DraftPut";
+import type { ExportResult } from "./generated/ExportResult";
 import type { FileEntry } from "./generated/FileEntry";
 import type { FsCreateInput } from "./generated/FsCreateInput";
 import type { FsDeleteInput } from "./generated/FsDeleteInput";
@@ -28,6 +29,7 @@ import type { FsPathInput } from "./generated/FsPathInput";
 import type { FsRenameInput } from "./generated/FsRenameInput";
 import type { LspConnection } from "./generated/LspConnection";
 import type { LspStatus } from "./generated/LspStatus";
+import type { OpenUrlInput } from "./generated/OpenUrlInput";
 import type { PageBoxes } from "./generated/PageBoxes";
 import type { ProjectSetTrust } from "./generated/ProjectSetTrust";
 import type { ProjectSettings } from "./generated/ProjectSettings";
@@ -47,6 +49,8 @@ import type { SyncInverseInput } from "./generated/SyncInverseInput";
 import type { SyncLocation } from "./generated/SyncLocation";
 import type { ToolchainReport } from "./generated/ToolchainReport";
 import type { ToolchainSetPath } from "./generated/ToolchainSetPath";
+import type { ViewerState } from "./generated/ViewerState";
+import type { ViewerStatePut } from "./generated/ViewerStatePut";
 import type { WorkspaceState } from "./generated/WorkspaceState";
 
 type NoArgs = Record<string, never>;
@@ -104,6 +108,13 @@ export interface CommandMap {
   sync_inverse: { args: { input: SyncInverseInput }; result: SyncLocation[] };
   /** M5-03: MediaBox, CropBox and /Rotate per page (PDF.js does not expose the MediaBox). */
   artifact_page_boxes: { args: { input: ArtifactGetInput }; result: PageBoxes[] };
+  /** M5-02: a copy of the Last Good Artifact's PDF where the native save dialog says; null when canceled. */
+  artifact_export: { args: { input: ArtifactGetInput }; result: ExportResult | null };
+  /** M5-02: the PDF viewer's page, offset and zoom per Main Document (`session.viewer_json`). */
+  viewer_state_get: { args: { projectId: string }; result: ViewerState };
+  viewer_state_put: { args: { input: ViewerStatePut }; result: null };
+  /** M5-02: opens a confirmed http(s)/mailto link of the PDF in the system's handler. */
+  system_open_url: { args: { input: OpenUrlInput }; result: null };
 }
 
 export type Command = keyof CommandMap;
@@ -160,4 +171,8 @@ export const COMMANDS = {
   sync_forward: true,
   sync_inverse: true,
   artifact_page_boxes: true,
+  artifact_export: true,
+  viewer_state_get: true,
+  viewer_state_put: true,
+  system_open_url: true,
 } satisfies Record<Command, true>;

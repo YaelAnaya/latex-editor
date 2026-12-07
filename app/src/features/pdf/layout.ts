@@ -169,3 +169,46 @@ export function fitWidthScale(viewWidth: number, pageWidth: number, padding = PA
   const s = (viewWidth - 2 * padding) / pageWidth;
   return Math.min(MAX_SCALE, Math.max(MIN_SCALE, s));
 }
+
+/**
+ * Where the view is, as stored per Main Document (TRD §6 "normalized
+ * offset", M5-02): the one-based page at the top of the view and the
+ * fraction of its height scrolled past (0..1). Independent of the zoom.
+ */
+export interface ViewPosition {
+  page: number;
+  offset: number;
+}
+
+/** The position of `scrollTop`: the page whose box (or the gap after it) is at the top of the view. */
+export function positionAt(tops: readonly number[], heights: readonly number[], scrollTop: number): ViewPosition {
+  const n = tops.length;
+  if (n === 0) return { page: 1, offset: 0 };
+  let i = Math.min(n - 1, firstBelow(tops, heights, scrollTop));
+  // `scrollTop` is whole pixels in WebKit: a page top a fraction below it is the page at the top.
+  if (i + 1 < n && (tops[i + 1] ?? Infinity) - scrollTop < 1) i += 1;
+  const h = heights[i] ?? 0;
+  const into = scrollTop - (tops[i] ?? 0);
+  return { page: i + 1, offset: h > 0 ? Math.min(1, Math.max(0, into / h)) : 0 };
+}
+
+/** The `scrollTop` that shows `p` (page clamped to the document, offset to 0..1). */
+export function scrollTopFor(tops: readonly number[], heights: readonly number[], p: ViewPosition): number {
+  const n = tops.length;
+  if (n === 0) return 0;
+  const { page, offset } = clampPosition(p, n);
+  return Math.max(0, (tops[page - 1] ?? 0) + offset * (heights[page - 1] ?? 0));
+}
+
+/**
+ * `p` for a document of `count` pages: a page past the end (a new PDF with
+ * fewer pages) becomes the last page, from its top.
+ */
+export function clampPosition(p: ViewPosition, count: number): ViewPosition {
+  if (count < 1) return { page: 1, offset: 0 };
+  const page = Number.isFinite(p.page) ? Math.trunc(p.page) : 1;
+  if (page > count) return { page: count, offset: 0 };
+  if (page < 1) return { page: 1, offset: 0 };
+  const offset = Number.isFinite(p.offset) ? Math.min(1, Math.max(0, p.offset)) : 0;
+  return { page, offset };
+}
