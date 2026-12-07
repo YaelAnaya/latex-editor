@@ -8,7 +8,7 @@ import { useLatexmkrcCheck } from "@/features/build/latexmkrc";
 import { useBuildDiagnosticsStream } from "@/features/diagnostics/buildDiagnostics";
 import { EditorPane } from "@/features/editor/EditorPane";
 import { useRecovery } from "@/features/editor/recoveryStore";
-import { useArtifactHarness } from "@/features/pdf/artifactStore";
+import { usePdfArtifacts } from "@/features/pdf/artifactStore";
 import { useErrorText, useT } from "@/shared/i18n/i18n";
 import { localStore } from "@/shared/storage/localStore";
 import { Button } from "@/shared/ui/button";
@@ -128,7 +128,7 @@ function WorkspaceShell() {
   useAutoBuild(projectId);
   useBuildShortcut();
   useLatexmkrcCheck(projectId, mainDocument);
-  useArtifactHarness(projectId, mainDocument);
+  usePdfArtifacts(projectId, mainDocument);
   useBuildLogStream(projectId);
   useBuildDiagnosticsStream(projectId);
   // Tabs, panels and recovered changes come back once per opened Project.

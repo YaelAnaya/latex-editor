@@ -2,12 +2,12 @@ import { act, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { requestBuild, useBuild } from "@/features/build/buildStore";
 import { type Artifact, FS_CHANGED_EVENT, ipc } from "@/shared/ipc";
-import { MOCK_CORRUPT_PDF_MARKER, mockPdf } from "@/shared/ipc/mock-artifacts";
+import { MOCK_CORRUPT_PDF_MARKER, mockPdf, truncateInXref } from "@/shared/ipc/mock-artifacts";
 import { defaultHandlers, type Handlers, mockBuildTiming } from "@/shared/ipc/mock-bridge";
 import { renderWorkspace } from "@/test-utils";
 import { setPdfOpener, useArtifacts, validateCandidate } from "./artifactStore";
 import { isDocumentError, MAX_PDF_BYTES, PdfTimeoutError } from "./pdfjs";
-import { CHUNK, structuralOpener } from "./testing";
+import { CHUNK, fakeDocument, fakeOpener, structuralOpener } from "./testing";
 
 const saved = { ...mockBuildTiming };
 beforeEach(() => Object.assign(mockBuildTiming, { preparing: 5, running: 10, validating: 5, canceling: 5 }));
@@ -38,7 +38,7 @@ function recorded(overrides: Partial<Handlers> = {}) {
 
 const lastGood = () => useArtifacts.getState().status?.lastGood ?? null;
 
-describe("PDF.js candidate harness (M4-05)", () => {
+describe("PDF.js candidate validation (M4-05, kept by the M5-01 viewer)", () => {
   it("opens each candidate through ranged binary IPC and acks it; the pane names the last successful build", async () => {
     // A PDF larger than one PDF.js chunk, so it is read in several ranges.
     const big = mockPdf("big");
@@ -152,10 +152,12 @@ describe("PDF.js candidate harness (M4-05)", () => {
 
   it("a timeout is retried once, then no verdict is sent", async () => {
     let calls = 0;
-    setPdfOpener(async () => {
-      calls += 1;
-      throw new PdfTimeoutError("slow");
-    });
+    setPdfOpener(
+      fakeOpener(async () => {
+        calls += 1;
+        throw new PdfTimeoutError("slow");
+      }),
+    );
     try {
       const r = recorded();
       await renderWorkspace({ handlers: r.handlers });
@@ -174,17 +176,21 @@ describe("PDF.js candidate harness (M4-05)", () => {
     expect(isDocumentError({ name: "UnknownErrorException", details: "Error: worker gone" })).toBe(false);
     expect(isDocumentError(new PdfTimeoutError("slow"))).toBe(false);
     expect(isDocumentError({ code: "IO_ERROR", messageKey: "error.io" })).toBe(false);
+    // An image the JS decoders can't read is the image's problem, not the document's.
+    expect(isDocumentError({ name: "JpxError", message: "JPX error: bad codestream" })).toBe(false);
+    expect(isDocumentError({ name: "Jbig2Error", message: "JBIG2 error: unknown segment" })).toBe(false);
+    expect(isDocumentError({ name: "UnknownErrorException", details: "JpxError: JPX error" })).toBe(false);
   });
 
   it("the same candidate is validated once even when asked twice", async () => {
     const r = recorded();
     const { id } = await renderWorkspace({ handlers: r.handlers });
     let opened = 0;
-    const slow = async () => {
+    const slow = fakeOpener(async () => {
       opened += 1;
       await new Promise((done) => setTimeout(done, 30));
-      return { pages: 1 };
-    };
+      return fakeDocument(1);
+    });
     const a = fake({ id: "same" });
     let both: unknown[] = [];
     await act(async () => {
@@ -220,5 +226,21 @@ describe("PDF.js candidate harness (M4-05)", () => {
       }),
     );
     await waitFor(() => expect(lastGood()?.stale).toBe(true));
+  });
+
+  it("the mock backend's PDFs: 1, 3 and 100 pages (about 20 MB) are well formed; one cut inside its xref is not", async () => {
+    const open = async (pdf: Uint8Array) => {
+      const load = structuralOpener({ length: pdf.length, read: async (b, e) => pdf.slice(b, e) });
+      return (await load.promise).numPages;
+    };
+    expect(await open(mockPdf("one"))).toBe(1);
+    expect(await open(mockPdf("three", { pages: 3 }))).toBe(3);
+    const big = mockPdf("hundred", { pages: 100, bytes: 20_000_000 });
+    expect(big.length).toBeGreaterThan(19_000_000);
+    expect(big.length).toBeLessThan(21_000_000);
+    expect(await open(big)).toBe(100);
+    await expect(open(truncateInXref(mockPdf("cut", { pages: 3 })))).rejects.toMatchObject({
+      name: "InvalidPDFException",
+    });
   });
 });
