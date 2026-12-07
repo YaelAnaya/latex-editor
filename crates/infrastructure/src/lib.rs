@@ -2,6 +2,7 @@
 
 pub mod artifacts;
 pub mod build;
+pub mod buildlog;
 pub mod cache;
 pub mod clock;
 pub mod db;

@@ -3,5 +3,15 @@ import type { LogStream } from "./LogStream";
 
 /**
  * High-frequency text (build logs) goes through a Tauri Channel in chunks.
+ * `offset..end` are the source bytes of the stream that `text` decodes (M4-04):
+ * resume from `end`, never from the text's length, since an invalid byte
+ * becomes U+FFFD (three bytes of text for one of source). Chunks end on a
+ * character boundary (a multi-byte sequence split by the process waits for
+ * its last byte). `truncated`: the stream hit its limit and this chunk ends
+ * at it; later output was dropped.
  */
-export type LogChunk = { stream: LogStream, offset: number, text: string, truncated: boolean, };
+export type LogChunk = { stream: LogStream, offset: number, 
+/**
+ * M4-04: the stream's byte offset after this chunk (where to resume).
+ */
+end: number, text: string, truncated: boolean, };

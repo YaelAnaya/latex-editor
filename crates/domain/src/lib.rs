@@ -4,6 +4,7 @@
 pub mod build;
 pub mod document;
 pub mod ids;
+pub mod logparse;
 pub mod magic;
 pub mod paths;
 pub mod pdf;

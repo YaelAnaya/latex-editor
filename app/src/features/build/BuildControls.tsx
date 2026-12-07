@@ -1,5 +1,6 @@
 import { ChevronDown, Play, Square } from "lucide-react";
 import { useId, useState } from "react";
+import { useWorkspaceUi } from "@/features/workspace/workspaceStore";
 import { useErrorText, useT } from "@/shared/i18n/i18n";
 import type { MessageKey } from "@/shared/i18n/messages";
 import type { BuildStatus, Engine } from "@/shared/ipc";
@@ -150,7 +151,17 @@ export function BuildStatusItem() {
         : STATE_KEYS[status.state];
     text = t("build.statusLabel").replace("{state}", t(key));
   }
-  return <span aria-live="polite">{text}</span>;
+  // Opens the Build log (M4-04); the state is announced, the log lines never are.
+  return (
+    <button
+      type="button"
+      className="rounded-sm outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+      title={t("build.showLog")}
+      onClick={() => useWorkspaceUi.setState({ bottomVisible: true, bottomTab: "log" })}
+    >
+      <span aria-live="polite">{text}</span>
+    </button>
+  );
 }
 
 /**
@@ -196,7 +207,7 @@ const FAILURES: Record<string, MessageKey> = {
 /** The text of a failed Build, and whether its fix is in the TeX tools. */
 function failureText(
   t: ReturnType<typeof useT>,
-  last: NonNullable<BuildStatus["last"]>,
+  last: Pick<NonNullable<BuildStatus["last"]>, "errorCode" | "failedTool">,
 ): { text: string; tools: boolean } {
   const tool = last.failedTool;
   // A named tool (missing, or failing to run: Biber on macOS 27…) says which one.
@@ -210,6 +221,14 @@ function failureText(
       ? t(FAILURES[last.errorCode] as MessageKey)
       : t("build.failed.generic").replace("{code}", last.errorCode ?? "—");
   return { text, tools: false };
+}
+
+/** The text of a failed Build; also the Problems row of a failure the log doesn't explain (M4-04). */
+export function outcomeText(
+  t: ReturnType<typeof useT>,
+  outcome: { errorCode: string | null; failedTool: string | null },
+): string {
+  return failureText(t, outcome).text;
 }
 
 /** Notices under the toolbar: blocked by unsaved files, refused request, rejected engine, failed snapshot. */

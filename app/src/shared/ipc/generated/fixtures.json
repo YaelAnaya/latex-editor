@@ -85,6 +85,64 @@
   "buildCancelInput": {
     "projectId": "4b0c4c1e-8f4e-4d38-9d43-1f7a1a2b3c4d"
   },
+  "buildDiagnosticsEvent": {
+    "emittedAt": "2026-12-06T10:00:00Z",
+    "payload": {
+      "buildId": "8d1f2c3e-1b2a-4c5d-8e9f-0a1b2c3d4e5f",
+      "compiled": [
+        {
+          "path": "capítulos/roto.tex",
+          "sha256": "abababababababababababababababababababababababababababababababab"
+        }
+      ],
+      "diagnostics": [
+        {
+          "accuracy": "exact",
+          "buildId": "8d1f2c3e-1b2a-4c5d-8e9f-0a1b2c3d4e5f",
+          "id": "build-8d1f2c3e-1b2a-4c5d-8e9f-0a1b2c3d4e5f-0",
+          "location": {
+            "path": "capítulos/roto.tex",
+            "range": {
+              "end": {
+                "character": 0,
+                "line": 2
+              },
+              "start": {
+                "character": 0,
+                "line": 2
+              }
+            }
+          },
+          "message": "Undefined control sequence.\nl.3 \\foo",
+          "severity": "error",
+          "source": "build",
+          "stale": false
+        },
+        {
+          "buildId": "8d1f2c3e-1b2a-4c5d-8e9f-0a1b2c3d4e5f",
+          "id": "build-8d1f2c3e-1b2a-4c5d-8e9f-0a1b2c3d4e5f-1",
+          "message": "LaTeX Error: File `x.tex' not found.",
+          "severity": "error",
+          "source": "build",
+          "stale": false
+        }
+      ],
+      "errorCode": "TOOL_FAILED",
+      "failedTool": null,
+      "status": "failed"
+    },
+    "projectId": "4b0c4c1e-8f4e-4d38-9d43-1f7a1a2b3c4d",
+    "sequence": 0,
+    "workspaceGeneration": 2
+  },
+  "buildLogsInput": {
+    "buildId": "8d1f2c3e-1b2a-4c5d-8e9f-0a1b2c3d4e5f",
+    "cursor": {
+      "stderr": 12,
+      "stdout": 4096
+    },
+    "projectId": "4b0c4c1e-8f4e-4d38-9d43-1f7a1a2b3c4d"
+  },
   "buildRequest": {
     "activePath": "capítulos/intro.tex",
     "clean": true,
@@ -203,7 +261,8 @@
     "artifact_status",
     "artifact_get",
     "artifact_read_pdf",
-    "artifact_ack"
+    "artifact_ack",
+    "build_logs"
   ],
   "createProjectInput": {
     "bibliography": true,
@@ -218,6 +277,7 @@
     ],
     "total": 2
   },
+  "diagnosticsEventName": "workspace://diagnostics",
   "documentSnapshots": [
     {
       "bom": true,
@@ -315,6 +375,7 @@
   "logEvent": {
     "emittedAt": "2026-12-05T10:00:00Z",
     "payload": {
+      "end": 14,
       "offset": 0,
       "stream": "stdout",
       "text": "This is pdfTeX",

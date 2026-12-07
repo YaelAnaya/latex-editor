@@ -1,4 +1,5 @@
 import { BuildStatusItem, EngineItem, ShellEscapeItem } from "@/features/build/BuildControls";
+import { BuildLogPanel } from "@/features/build/BuildLogPanel";
 import { ProblemsCount, ProblemsPanel } from "@/features/diagnostics/ProblemsPanel";
 import { useEditorStatus } from "@/features/editor/statusStore";
 import { Explorer } from "@/features/explorer/Explorer";
@@ -10,10 +11,6 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/shared/ui/tabs";
 import { useWorkspace } from "@/shared/workspace/workspaceStore";
 import { restartLsp, useLsp } from "./useLspStatus";
 import { type BottomTab, useWorkspaceUi } from "./workspaceStore";
-
-function Empty({ children }: { children: React.ReactNode }) {
-  return <p className="p-4 text-muted-foreground">{children}</p>;
-}
 
 export function Sidebar() {
   const t = useT();
@@ -47,8 +44,8 @@ export function BottomPanel() {
         <TabsContent value="problems" className="min-h-0">
           <ProblemsPanel />
         </TabsContent>
-        <TabsContent value="log">
-          <Empty>{t("bottom.buildLogEmpty")}</Empty>
+        <TabsContent value="log" className="min-h-0">
+          <BuildLogPanel />
         </TabsContent>
         <TabsContent value="refs" className="min-h-0">
           <ReferencesPanel />

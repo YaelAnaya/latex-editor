@@ -4,6 +4,7 @@
 
 pub mod artifact;
 pub mod build;
+pub mod diagnostics;
 pub mod documents;
 pub mod error;
 pub mod event;
@@ -62,6 +63,7 @@ pub const COMMANDS: &[&str] = &[
     "artifact_get",
     "artifact_read_pdf",
     "artifact_ack",
+    "build_logs",
 ];
 
 #[cfg(test)]

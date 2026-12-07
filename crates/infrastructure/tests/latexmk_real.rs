@@ -629,3 +629,47 @@ async fn the_previous_pdf_never_passes_for_a_failed_or_up_to_date_build() {
         assert!(b.out().join("main.synctex.gz").is_file());
     }
 }
+
+/// M4-04 against real TeX: the `build-error` fixture's error is located
+/// through the manifest, and a missing `\input` stays unlocated (one error,
+/// its `Emergency stop` merged).
+#[tokio::test]
+async fn build_errors_become_located_and_unlocated_diagnostics() {
+    let Some(b) = Bench::new("build-error").await else {
+        return;
+    };
+    let plan = || b.plan("main.tex", Engine::Pdflatex, ShellEscape::Off);
+    assert_eq!(b.build("e1", plan()).await, Outcome::failed("TOOL_FAILED"));
+    let log = b.runner.logs().get("e1").unwrap();
+    let d = log.diagnostics().unwrap();
+    let errors: Vec<_> = d
+        .iter()
+        .filter(|d| d.severity == domain::logparse::Severity::Error)
+        .collect();
+    assert_eq!(errors.len(), 1, "{d:#?}");
+    assert_eq!(errors[0].message, "Undefined control sequence.");
+    assert_eq!(
+        errors[0]
+            .location
+            .as_ref()
+            .map(|l| (l.path.as_str(), l.line)),
+        Some(("chapters/broken.tex", 3))
+    );
+    std::fs::write(
+        b.project().join("main.tex"),
+        "\\documentclass{article}\n\\begin{document}\nHello.\n\\input{chapters/missing}\n\\end{document}\n",
+    )
+    .unwrap();
+    assert_eq!(b.build("e2", plan()).await, Outcome::failed("TOOL_FAILED"));
+    let d = b.runner.logs().get("e2").unwrap().diagnostics().unwrap();
+    assert_eq!(d.len(), 1, "{d:#?}");
+    assert_eq!(
+        d[0].message,
+        "LaTeX Error: File `chapters/missing.tex' not found."
+    );
+    assert_eq!(d[0].location, None, "no invented location");
+    assert_eq!(
+        d[0].context.as_deref(),
+        Some("l.4 \\input{chapters/missing}")
+    );
+}

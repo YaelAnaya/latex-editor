@@ -11,6 +11,7 @@ import type { DraftPut } from "./generated/DraftPut";
 import type { Engine } from "./generated/Engine";
 import type { EventEnvelope } from "./generated/EventEnvelope";
 import type { FileEntry } from "./generated/FileEntry";
+import type { LogCursor } from "./generated/LogCursor";
 import type { ProjectSettings } from "./generated/ProjectSettings";
 import type { ProjectSummary } from "./generated/ProjectSummary";
 import type { RecoveryDraft } from "./generated/RecoveryDraft";
@@ -21,6 +22,7 @@ import type { Settings } from "./generated/Settings";
 import type { ToolchainReport } from "./generated/ToolchainReport";
 import type { WorkspaceState } from "./generated/WorkspaceState";
 import { createMockArtifacts } from "./mock-artifacts";
+import { followLog, type MockCompile, type MockLog, mockCompile, mockLog, writeStep } from "./mock-build";
 import { isSettings } from "./validate";
 
 export type Handlers = { [C in Command]: (args: Args<C>) => Result<C> | Promise<Result<C>> };
@@ -42,6 +44,7 @@ let mockEmit: (event: string, env: EventEnvelope<unknown>) => void = () => {};
 let bridgeEpoch = 0;
 
 const BUILD_STATE = "workspace://build-state";
+const DIAGNOSTICS = "workspace://diagnostics";
 
 /**
  * True while `globalThis.__LATEX_EDITOR_MOCK_HOLD_BUILD__` is set: mock Builds
@@ -251,15 +254,42 @@ export function defaultHandlers(): Handlers {
       });
     };
     const idleState = (): BuildStatus["state"] => (pending ? "queued" : "idle");
-    const finish = (id: string, result: "succeeded" | "failed" | "canceled") => {
+    // M4-04: what each Build compiled, and its log.
+    const runs = new Map<string, MockCompile>();
+    const logs = new Map<string, MockLog>();
+    let diagnosticsSequence = 0;
+    let stopFollow: (() => void) | null = null;
+    const finish = (id: string, canceled = false) => {
       const a = status.active;
       if (!a || a.buildId !== id) return;
+      const run = runs.get(id);
+      const log = logs.get(id);
+      if (log) {
+        if (!canceled) writeStep(log, 1, 1);
+        log.finished = true;
+        for (const f of log.listeners) f();
+      }
+      const result = canceled ? "canceled" : (run?.result ?? "succeeded");
       status = {
         ...status,
         active: null,
         state: "idle",
-        last: { ...a, status: result, errorCode: null, failedTool: null },
+        last: {
+          ...a,
+          status: result,
+          errorCode: canceled ? null : (run?.errorCode ?? null),
+          failedTool: canceled ? null : (run?.failedTool ?? null),
+        },
       };
+      // A Build that ends normally publishes its diagnostics; a canceled one doesn't.
+      if (!canceled && run && open)
+        mockEmit(DIAGNOSTICS, {
+          projectId: open,
+          workspaceGeneration: generation,
+          sequence: diagnosticsSequence++,
+          emittedAt: "2026-12-06T10:00:00Z",
+          payload: structuredClone(run.diagnostics),
+        });
       if (pending?.trigger === "manual") start(pending);
       else {
         status.state = idleState();
@@ -282,7 +312,18 @@ export function defaultHandlers(): Handlers {
       };
       emit();
       const t = mockBuildTiming;
-      later(t.preparing, () => phase(buildId, "running"));
+      later(t.preparing, () => {
+        if (status.active?.buildId !== buildId || status.state === "canceling") return;
+        // latexmk starts: the run's transcript is written in steps while it runs (M4-04).
+        const run = mockCompile(buildId, plan.main, contents, hashOf);
+        runs.set(buildId, run);
+        if (run.stdout || run.stderr) {
+          const log = { ...mockLog(), stdout: run.stdout, stderr: run.stderr };
+          logs.set(buildId, log);
+          for (let step = 1; step <= 4; step += 1) later((t.running * step) / 5, () => writeStep(log, step, 5));
+        }
+        phase(buildId, "running");
+      });
       // An e2e test may hold the mock Build in `running` (see `mockHoldsBuilds`).
       const leaveRunning = () => {
         if (mockHoldsBuilds() && status.active?.buildId === buildId && status.state === "running") {
@@ -291,7 +332,7 @@ export function defaultHandlers(): Handlers {
         }
         phase(buildId, "validating");
         later(t.validating, () => {
-          if (status.state !== "canceling") finish(buildId, "succeeded");
+          if (status.state !== "canceling") finish(buildId);
         });
       };
       later(t.preparing + t.running, leaveRunning);
@@ -328,7 +369,7 @@ export function defaultHandlers(): Handlers {
         const a = status.active;
         if (a && status.state !== "canceling" && (!buildId || buildId === a.buildId)) {
           status = { ...status, state: "canceling" };
-          later(mockBuildTiming.canceling, () => finish(a.buildId, "canceled"));
+          later(mockBuildTiming.canceling, () => finish(a.buildId, true));
           emit();
         } else if (dropped) {
           if (!a) status.state = "idle";
@@ -353,6 +394,14 @@ export function defaultHandlers(): Handlers {
         if (!status.active) status.state = "idle";
         emit();
       },
+      /** Streams a Build's log (M4-04); a new call supersedes the previous stream. */
+      followLog(buildId: string, cursor: LogCursor | undefined, onChunk: unknown) {
+        const log = logs.get(buildId);
+        if (!log) throw buildErr("NOT_FOUND", "error.notFound", { what: "buildLog" });
+        stopFollow?.();
+        stopFollow = followLog(log, cursor, (c) => postToChannel(onChunk, c));
+        return null;
+      },
       reset() {
         for (const t of timers) clearTimeout(t);
         if (debounce) clearTimeout(debounce);
@@ -360,6 +409,11 @@ export function defaultHandlers(): Handlers {
         debounce = null;
         pending = null;
         sequence = 0;
+        diagnosticsSequence = 0;
+        stopFollow?.();
+        stopFollow = null;
+        runs.clear();
+        logs.clear();
         status = { state: "idle", active: null, pending: null, last: null, available: true };
       },
     };
@@ -455,6 +509,10 @@ export function defaultHandlers(): Handlers {
     build_status: ({ projectId }) => {
       needOpen(projectId);
       return build.status();
+    },
+    build_logs: ({ input, onChunk }) => {
+      needOpen(input.projectId);
+      return build.followLog(input.buildId, input.cursor, onChunk);
     },
     project_update_settings: ({ input }) => {
       const p = projects.get(input.projectId);

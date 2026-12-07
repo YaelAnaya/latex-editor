@@ -11,12 +11,16 @@ use crate::build::{
     BuildResult, BuildResultStatus, BuildStateKind, BuildStatus, BuildTrigger, Engine,
     ProjectSettings, ProjectSettingsPatch, ProjectUpdateSettings,
 };
+use crate::diagnostics::{
+    BuildDiagnostics, CompiledFile, Diagnostic, DiagnosticSeverity, DiagnosticSource,
+    LocationAccuracy, SourceLocation, TextRange,
+};
 use crate::documents::{
     ConvertUtf8Input, DocumentSnapshot, DocumentVersion, Eol, ReadOnlyReason, SaveInput,
     SaveOutcome, SaveResult,
 };
 use crate::error::{AppError, DetailValue, ErrorCode};
-use crate::event::{EventEnvelope, LogChunk, LogStream};
+use crate::event::{BuildLogsInput, EventEnvelope, LogChunk, LogCursor, LogStream};
 use crate::files::{
     DeletePreview, FileEntry, FileKind, FsChange, FsChangeKind, FsChanged, FsCreateInput,
     FsDeleteInput, FsPathInput, FsRenameInput, NewEntryKind,
@@ -69,6 +73,7 @@ fn round_trips_and_writes_fixtures() {
         payload: LogChunk {
             stream: LogStream::Stdout,
             offset: 0,
+            end: 14,
             text: "This is pdfTeX".into(),
             truncated: false,
         },
@@ -165,6 +170,46 @@ fn round_trips_and_writes_fixtures() {
         "settings": settings,
         "settingsPatch": patch,
         "logEvent": event,
+        // M4-04: Build diagnostics (located and unlocated) and the log cursor.
+        "diagnosticsEventName": crate::diagnostics::DIAGNOSTICS_EVENT,
+        "buildDiagnosticsEvent": EventEnvelope {
+            project_id: Some("4b0c4c1e-8f4e-4d38-9d43-1f7a1a2b3c4d".into()),
+            workspace_generation: 2,
+            sequence: 0,
+            emitted_at: "2026-12-06T10:00:00Z".into(),
+            payload: BuildDiagnostics {
+                build_id: "8d1f2c3e-1b2a-4c5d-8e9f-0a1b2c3d4e5f".into(),
+                status: BuildResultStatus::Failed,
+                error_code: Some("TOOL_FAILED".into()),
+                failed_tool: None,
+                diagnostics: vec![
+                    Diagnostic {
+                        id: "build-8d1f2c3e-1b2a-4c5d-8e9f-0a1b2c3d4e5f-0".into(),
+                        source: DiagnosticSource::Build,
+                        severity: DiagnosticSeverity::Error,
+                        message: "Undefined control sequence.\nl.3 \\foo".into(),
+                        code: None,
+                        location: Some(SourceLocation { path: "capítulos/roto.tex".into(), range: TextRange { start: Position { line: 2, character: 0 }, end: Position { line: 2, character: 0 } } }),
+                        build_id: Some("8d1f2c3e-1b2a-4c5d-8e9f-0a1b2c3d4e5f".into()),
+                        accuracy: Some(LocationAccuracy::Exact),
+                        stale: false,
+                    },
+                    Diagnostic {
+                        id: "build-8d1f2c3e-1b2a-4c5d-8e9f-0a1b2c3d4e5f-1".into(),
+                        source: DiagnosticSource::Build,
+                        severity: DiagnosticSeverity::Error,
+                        message: "LaTeX Error: File `x.tex' not found.".into(),
+                        code: None,
+                        location: None,
+                        build_id: Some("8d1f2c3e-1b2a-4c5d-8e9f-0a1b2c3d4e5f".into()),
+                        accuracy: None,
+                        stale: false,
+                    },
+                ],
+                compiled: vec![CompiledFile { path: "capítulos/roto.tex".into(), sha256: "ab".repeat(32) }],
+            },
+        },
+        "buildLogsInput": BuildLogsInput { project_id: "4b0c4c1e-8f4e-4d38-9d43-1f7a1a2b3c4d".into(), build_id: "8d1f2c3e-1b2a-4c5d-8e9f-0a1b2c3d4e5f".into(), cursor: Some(LogCursor { stdout: 4096, stderr: 12 }) },
         "toolchainReport": ToolchainReport {
             texbin_dir: Some("/Library/TeX/texbin".into()),
             source: TexbinSource::Default,
@@ -392,6 +437,12 @@ fn command_inputs_have_no_process_fields() {
             request_id: "r".into(),
             active_path: Some("a.tex".into()),
             clean: None,
+        })
+        .unwrap(),
+        serde_json::to_value(BuildLogsInput {
+            project_id: "p".into(),
+            build_id: "b".into(),
+            cursor: Some(LogCursor::default()),
         })
         .unwrap(),
         serde_json::to_value(BuildCancelInput {

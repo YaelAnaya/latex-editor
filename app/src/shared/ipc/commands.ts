@@ -8,6 +8,7 @@ import type { ArtifactReadInput } from "./generated/ArtifactReadInput";
 import type { ArtifactStatus } from "./generated/ArtifactStatus";
 import type { ArtifactStatusInput } from "./generated/ArtifactStatusInput";
 import type { BuildCancelInput } from "./generated/BuildCancelInput";
+import type { BuildLogsInput } from "./generated/BuildLogsInput";
 import type { BuildRequest } from "./generated/BuildRequest";
 import type { BuildRequestOutcome } from "./generated/BuildRequestOutcome";
 import type { BuildStatus } from "./generated/BuildStatus";
@@ -91,6 +92,7 @@ export interface CommandMap {
   /** Raw bytes (TRD §6 `pdf_range`): an ArrayBuffer, never JSON or base64. */
   artifact_read_pdf: { args: { input: ArtifactReadInput }; result: ArrayBuffer };
   artifact_ack: { args: { input: ArtifactAck }; result: ArtifactStatus };
+  build_logs: { args: { input: BuildLogsInput; onChunk: ChannelRef }; result: null };
 }
 
 export type Command = keyof CommandMap;
@@ -143,4 +145,5 @@ export const COMMANDS = {
   artifact_get: true,
   artifact_read_pdf: true,
   artifact_ack: true,
+  build_logs: true,
 } satisfies Record<Command, true>;
