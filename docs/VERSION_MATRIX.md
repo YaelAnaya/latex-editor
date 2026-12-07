@@ -27,7 +27,7 @@ Pinned versions validated by the M0 spikes (#2–#6) and used by the product fro
 | `@codemirror/legacy-modes` / `@lezer/highlight` | 6.5.5 / 1.2.5 | M0-01 | sTeX StreamLanguage |
 | `@codemirror/merge` | 6.12.3 | M2-04 | Compare view for save conflicts; styles mount through each view's CSP nonce (Playwright CSP test) |
 | `@codemirror/lsp-client` | 6.3.1 | M0-02, M3-02 | behind the Rust LSP bridge, over a Tauri channel; pulls @codemirror/autocomplete 6.20.4, @codemirror/lint 6.9.8, marked 15.0.12 |
-| pdfjs-dist | 6.5.438 | M0-04, M4-05 | local worker; `PDFDataRangeTransport` over binary IPC; in the app since M4-05 (candidate harness, loaded lazily). Its optional dependency `@napi-rs/canvas` 1.2.0 (Node only) comes along |
+| pdfjs-dist | 6.5.438 | M0-04, M4-05, M5-01 | local worker; `PDFDataRangeTransport` over binary IPC; in the app since M4-05, the viewer since M5-01 (loaded lazily). Its CMaps and standard fonts are bundled as lazy modules and its JS JPEG 2000/JBIG2 decoders at `pdfjs/wasm/` (`app/vite.pdfjs.ts`), so nothing is fetched by URL; no wasm (`useWasm: false`, CSP without `'wasm-unsafe-eval'`), so its wasm binaries and ICC profile are not shipped and ICC-based colours are drawn with their alternate colour space (not colour-managed, TRD §6). Its optional dependency `@napi-rs/canvas` 1.2.0 (Node only) comes along |
 
 ## Backend (Rust crates)
 

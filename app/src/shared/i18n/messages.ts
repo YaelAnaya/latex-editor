@@ -32,9 +32,18 @@ export const en = {
   "editor.empty": "Open a file from the Explorer to start editing.",
   "pdf.title": "PDF",
   "pdf.empty": "Build the Main Document to see the PDF.",
-  // M4-05: the candidate harness (the viewer itself is M5-01)
+  // M4-05: the candidate (validated by the viewer before it is shown)
   "pdf.lastGood": "Last successful build: {time}",
   "pdf.checking": "Opening the new PDF…",
+  // M5-01: the viewer
+  "pdf.pages": "PDF pages",
+  "pdf.page": "Page {page} of {count}",
+  "pdf.loading": "Opening the PDF…",
+  "pdf.ready": "PDF ready, {count} pages.",
+  "pdf.readyOne": "PDF ready, 1 page.",
+  "pdf.openInvalid": "The PDF of the last successful build couldn't be opened. Build again to replace it.",
+  "pdf.openTooLarge": "The PDF is larger than 100 MiB, which the preview can't open yet.",
+  "pdf.readFailed": "The PDF couldn't be read. Build again to retry.",
   "pdf.tooLarge": "The new PDF is larger than 100 MiB, which the preview can't open yet. The last valid PDF is kept.",
   "pdf.unreadable": "The new PDF couldn't be read. Build again to retry; the last valid PDF is kept.",
   "artifact.notFound": "That PDF is no longer available.",
@@ -418,6 +427,14 @@ export const es: Record<MessageKey, string> = {
   "pdf.empty": "Compila el documento principal para ver el PDF.",
   "pdf.lastGood": "Última compilación correcta: {time}",
   "pdf.checking": "Abriendo el PDF nuevo…",
+  "pdf.pages": "Páginas del PDF",
+  "pdf.page": "Página {page} de {count}",
+  "pdf.loading": "Abriendo el PDF…",
+  "pdf.ready": "PDF listo, {count} páginas.",
+  "pdf.readyOne": "PDF listo, 1 página.",
+  "pdf.openInvalid": "No se pudo abrir el PDF de la última compilación correcta. Vuelve a compilar para reemplazarlo.",
+  "pdf.openTooLarge": "El PDF supera los 100 MiB, que la vista previa aún no puede abrir.",
+  "pdf.readFailed": "No se pudo leer el PDF. Vuelve a compilar para reintentar.",
   "pdf.tooLarge":
     "El PDF nuevo supera los 100 MiB, que la vista previa aún no puede abrir. Se conserva el último PDF válido.",
   "pdf.unreadable":

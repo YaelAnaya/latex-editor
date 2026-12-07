@@ -1,0 +1,33 @@
+\documentclass{article}
+% M5-01 image-heavy fixture: what a LaTeX PDF typically embeds beyond text.
+% Rendered by PDF.js under the app's strict CSP (no wasm, owner decision D9).
+% Build with XeLaTeX: xdvipdfmx keeps the PNG's ICC profile (/ICCBased);
+% pdfTeX and LuaTeX drop it. recorded.pdf is `latexmk -pdfxe` of this file
+% (TeX Live 2026); the images come from make-images.py (macOS sips and
+% OpenJPEG and Ghostscript for jpx.pdf and fax.pdf).
+\usepackage{graphicx}
+\usepackage{tikz}
+\pgfdeclarefunctionalshading{rings}{\pgfpointorigin}{\pgfpoint{2cm}{2cm}}{}{
+  % A PostScript calculator function (PDF /FunctionType 4): red follows x, green y.
+  56.7 div exch 56.7 div exch 0.5
+}
+\begin{document}
+\section*{Images}
+A JPEG (DCTDecode): \includegraphics[width=4cm]{photo.jpg}
+
+A PNG with an embedded sRGB ICC profile: \includegraphics[width=4cm]{gradient-icc.png}
+
+A JPEG 2000 (JPXDecode, PDF.js's JS OpenJPEG): \includegraphics[width=4cm]{jpx.pdf}
+
+A CCITT G4 bitmap (CCITTFaxDecode, PDF.js's JS JBIG2/CCITT module): \includegraphics[width=2cm]{fax.pdf}
+
+\section*{TikZ}
+\begin{tikzpicture}
+  \shade[left color=red, right color=blue] (0,0) rectangle (4,1.5);
+  \shade[ball color=green!60!black] (5.5,0.75) circle (0.75);
+  \pgfpathrectangle{\pgfpoint{7cm}{0cm}}{\pgfpoint{2cm}{2cm}}
+  \pgfshadepath{rings}{0}
+  \draw[thick, ->] (0,-0.5) -- (9,-0.5) node[right] {$x$};
+  \foreach \i in {0,...,8} \draw (\i,-0.6) -- (\i,-0.4);
+\end{tikzpicture}
+\end{document}

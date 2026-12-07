@@ -14,34 +14,130 @@ const CANDIDATE = "workspace://artifact-candidate";
 const READY = "workspace://artifact-ready";
 /** A Main Document whose text contains this marker produces a PDF that PDF.js can't open. */
 export const MOCK_CORRUPT_PDF_MARKER = "% mock: corrupt-pdf";
+/** …a well-formed PDF cut inside its cross-reference table. */
+export const MOCK_TRUNCATED_PDF_MARKER = "% mock: truncated-pdf";
+/** …a candidate whose `byteLength` is over the viewer's 100 MiB limit (never read). */
+export const MOCK_OVERSIZE_PDF_MARKER = "% mock: oversize-pdf";
+/** …the padding draws (thousands of faint squares) instead of being comments: pages are slow to paint. */
+export const MOCK_HEAVY_PDF_MARKER = "% mock: pdf-heavy";
+/** `% mock: pdf-pages=100` and `% mock: pdf-bytes=20000000` shape the mock PDF (see `mockPdf`). */
+const PAGES_MARKER = /^% mock: pdf-pages=(\d+)\s*$/m;
+const BYTES_MARKER = /^% mock: pdf-bytes=(\d+)\s*$/m;
+/** Bounds of the shaped mock PDF, so a typo can't exhaust memory. */
+const MAX_MOCK_PAGES = 2000;
+const MAX_MOCK_BYTES = 64 * 1024 * 1024;
+/** Over the viewer's limit (TRD §6, `MAX_PDF_BYTES`). */
+const OVERSIZE_BYTE_LENGTH = 100 * 1024 * 1024 + 1;
+
+export interface MockPdfShape {
+  /** Number of pages (default 1). Pages after the first say "Page N". */
+  pages?: number;
+  /**
+   * Approximate total size in bytes: each page's content stream is padded
+   * with comment lines, so reading a page costs its share of the file, as in
+   * a real PDF with images (default: no padding).
+   */
+  bytes?: number;
+  /** The padding draws faint squares (slow to paint, so renders can be canceled midway) instead of comments. */
+  heavy?: boolean;
+}
+
+/** Kids per node of the mock page tree (pdfTeX writes a balanced tree too). */
+const TREE_FANOUT = 10;
 
 /**
- * A small well-formed one-page PDF saying `text` (Helvetica, no embedded fonts).
+ * A well-formed PDF saying `text` (Helvetica, no embedded fonts, so PDF.js
+ * needs its standard font data), with `shape.pages` pages padded to about
+ * `shape.bytes`. Laid out like a pdfTeX PDF: each page's dictionary next to
+ * its content, a balanced page tree with `/Count`s and the cross-reference
+ * table at the end, so PDF.js reads only what the pages it opens need.
  * `globalThis.__LATEX_EDITOR_MOCK_PDF__` (bytes), set by an e2e test, replaces it.
  */
-export function mockPdf(text: string): Uint8Array<ArrayBuffer> {
+export function mockPdf(text: string, shape: MockPdfShape = {}): Uint8Array<ArrayBuffer> {
   const injected = (globalThis as { __LATEX_EDITOR_MOCK_PDF__?: Uint8Array<ArrayBuffer> }).__LATEX_EDITOR_MOCK_PDF__;
   if (injected) return injected;
+  const pages = Math.min(MAX_MOCK_PAGES, Math.max(1, Math.trunc(shape.pages ?? 1)));
   const safe = text.replace(/[()\\]/g, "");
-  const content = `BT /F1 18 Tf 72 720 Td (${safe}) Tj ET`;
-  const objects = [
-    "<< /Type /Catalog /Pages 2 0 R >>",
-    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
-    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
-    `<< /Length ${content.length} >>\nstream\n${content}\nendstream`,
-  ];
-  let out = "%PDF-1.4\n";
+  const drawing = (i: number) =>
+    `BT /F1 18 Tf 72 720 Td (${safe}) Tj ET${pages > 1 ? `\nBT /F1 36 Tf 72 400 Td (Page ${i + 1}) Tj ET` : ""}`;
+  const base = 400 + pages * 300;
+  const padPerPage = shape.bytes ? Math.max(0, Math.floor((Math.min(shape.bytes, MAX_MOCK_BYTES) - base) / pages)) : 0;
+  // Comments are read but draw nothing; the heavy padding fills near-white squares (no ink).
+  const LINE = shape.heavy ? "0.97 g 100 100 300 300 re f\n" : `%${"x".repeat(126)}\n`;
+  const padding = LINE.repeat(Math.floor(padPerPage / LINE.length));
+
+  // Object numbers: 1 catalog, 2 root of the page tree, 3 font, then a page
+  // dictionary and its content per page, then the intermediate tree nodes.
+  const pageRef = (i: number) => 4 + 2 * i;
+  const groups = pages > TREE_FANOUT ? Math.ceil(pages / TREE_FANOUT) : 0;
+  const groupRef = (g: number) => 4 + 2 * pages + g;
+  const parentOf = (i: number) => (groups ? groupRef(Math.floor(i / TREE_FANOUT)) : 2);
+  const refs = (from: number, to: number, ref: (i: number) => number) =>
+    Array.from({ length: to - from }, (_, k) => `${ref(from + k)} 0 R`).join(" ");
+
+  const encoder = new TextEncoder();
+  const parts: Uint8Array[] = [];
+  let length = 0;
   const offsets: number[] = [];
-  objects.forEach((o, i) => {
-    offsets.push(out.length);
-    out += `${i + 1} 0 obj\n${o}\nendobj\n`;
-  });
-  const xref = out.length;
-  out += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
-  for (const o of offsets) out += `${String(o).padStart(10, "0")} 00000 n \n`;
-  out += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
-  return new TextEncoder().encode(out);
+  const write = (s: string) => {
+    const b = encoder.encode(s);
+    parts.push(b);
+    length += b.length;
+  };
+  const object = (n: number, body: string) => {
+    offsets[n - 1] = length;
+    write(`${n} 0 obj\n${body}\nendobj\n`);
+  };
+  write("%PDF-1.4\n");
+  object(1, "<< /Type /Catalog /Pages 2 0 R >>");
+  object(
+    2,
+    `<< /Type /Pages /Kids [${groups ? refs(0, groups, groupRef) : refs(0, pages, pageRef)}] /Count ${pages} >>`,
+  );
+  object(3, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>");
+  for (let i = 0; i < pages; i++) {
+    object(
+      pageRef(i),
+      `<< /Type /Page /Parent ${parentOf(i)} 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents ${pageRef(i) + 1} 0 R >>`,
+    );
+    const content = `${padding}${shape.heavy ? "0 g\n" : ""}${drawing(i)}`;
+    object(pageRef(i) + 1, `<< /Length ${encoder.encode(content).length} >>\nstream\n${content}\nendstream`);
+  }
+  for (let g = 0; g < groups; g++) {
+    const last = Math.min(pages, (g + 1) * TREE_FANOUT);
+    object(
+      groupRef(g),
+      `<< /Type /Pages /Parent 2 0 R /Kids [${refs(g * TREE_FANOUT, last, pageRef)}] /Count ${last - g * TREE_FANOUT} >>`,
+    );
+  }
+  const xref = length;
+  let table = `xref\n0 ${offsets.length + 1}\n0000000000 65535 f \n`;
+  for (const o of offsets) table += `${String(o).padStart(10, "0")} 00000 n \n`;
+  write(`${table}trailer\n<< /Size ${offsets.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
+  const out = new Uint8Array(length);
+  let at = 0;
+  for (const p of parts) {
+    out.set(p, at);
+    at += p.length;
+  }
+  return out;
+}
+
+/** `pdf` cut a few entries into its cross-reference table: no trailer, no `startxref`, no `%%EOF`. */
+export function truncateInXref(pdf: Uint8Array<ArrayBuffer>): Uint8Array<ArrayBuffer> {
+  const text = new TextDecoder("latin1").decode(pdf);
+  const xref = text.lastIndexOf("\nxref\n") + 1;
+  return pdf.slice(0, xref > 0 ? xref + 40 : Math.floor(pdf.length / 2));
+}
+
+/** The PDF a mock Build of a Main Document with `source` as its text produces (see the markers above). */
+export function mockBuildPdf(main: string, source: string | undefined): Uint8Array<ArrayBuffer> {
+  const text = source ?? "";
+  if (text.includes(MOCK_CORRUPT_PDF_MARKER)) return new TextEncoder().encode("%PDF-1.4\nnot really a PDF\n%%EOF\n");
+  const pages = Number(PAGES_MARKER.exec(text)?.[1] ?? 1);
+  const bytes = Number(BYTES_MARKER.exec(text)?.[1] ?? 0);
+  const pdf = mockPdf(main, { pages, bytes, heavy: text.includes(MOCK_HEAVY_PDF_MARKER) });
+  return text.includes(MOCK_TRUNCATED_PDF_MARKER) ? truncateInXref(pdf) : pdf;
 }
 
 /** Set by e2e tests to observe the ranges read and the verdicts acked. */
@@ -170,13 +266,13 @@ export function createMockArtifacts(host: MockArtifactHost) {
     published(buildId: string, main: string) {
       const projectId = host.open();
       if (!projectId) return;
-      const corrupt = host.text(main)?.includes(MOCK_CORRUPT_PDF_MARKER) ?? false;
-      const bytes = corrupt ? new TextEncoder().encode("%PDF-1.4\nnot really a PDF\n%%EOF\n") : mockPdf(main);
+      const source = host.text(main);
+      const bytes = mockBuildPdf(main, source);
       const a: MockArtifact = {
         id: `00000000-0000-4000-a000-${String(++counter).padStart(12, "0")}`,
         buildId,
         mainDocument: main,
-        byteLength: bytes.length,
+        byteLength: source?.includes(MOCK_OVERSIZE_PDF_MARKER) ? OVERSIZE_BYTE_LENGTH : bytes.length,
         hasSyncTex: true,
         viewerValidated: false,
         stale: false,

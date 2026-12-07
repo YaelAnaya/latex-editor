@@ -37,5 +37,5 @@ Element.prototype.releasePointerCapture ??= () => {};
 Range.prototype.getClientRects ??= () => [] as unknown as DOMRectList;
 Range.prototype.getBoundingClientRect ??= () => new DOMRect();
 
-// M4-05: the PDF.js harness uses a structural stand-in (no module worker in jsdom).
+// The PDF viewer uses a structural stand-in for PDF.js (no module worker or canvas in jsdom).
 setPdfOpener(structuralOpener);
