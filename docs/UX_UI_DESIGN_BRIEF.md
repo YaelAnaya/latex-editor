@@ -89,8 +89,8 @@ Dialog 840×560, adapting, dimensions toolbar, header, column alignment and styl
 | Autocomplete | Ctrl/Cmd+Space (menu alternative if the OS intercepts it) |
 | Definition / References | F12 / Shift+F12 |
 | Find / replace | Ctrl/Cmd+F / Ctrl/Cmd+H or validated macOS alternative |
-| Forward SyncTeX | Toolbar action and Ctrl/Cmd+Shift+Enter (check for collisions) |
-| Inverse SyncTeX | Alt+Click on PDF + keyboard action "Go to source from selected point" |
+| Forward SyncTeX | "Show in PDF": PDF toolbar, editor and PDF context menus, and Ctrl/Cmd+Shift+Enter from anywhere in the Workspace (M5-04; no collision: Build's Ctrl/Cmd+Enter ignores Shift and CodeMirror binds no Shift-Mod-Enter). Previous/next location of a result: F4 / Shift+F4 (fn+F4 / fn+Shift+F4 on Mac laptops; shown in the buttons' tooltips) and the "1 of N" buttons, which with the menus are the always-available path (F3 and F8 are CodeMirror's; Mod-Alt-Arrow and Mod-[ / Mod-] are taken) |
+| Inverse SyncTeX | Alt/Option+Click on a page (no selection starts, no link is followed) + "Go to source from selected point" in the PDF toolbar and the PDF context menu: the start of the text selection in the PDF (owner decision D7) (M5-04) |
 | Undo / redo | Ctrl/Cmd+Z / Ctrl/Cmd+Shift+Z |
 | Location navigation | Ctrl/Cmd+[ / ] everywhere, plus Alt+Left/Right on Windows/Linux (macOS keeps Alt+arrows for word movement) |
 
@@ -106,7 +106,14 @@ Shortcuts are not OS-global; a single keymap per context, with no conflicts with
 | PDF stale | Badge "Out of date" (GLOSSARY) and "This PDF doesn't include your recent changes." Build (M5-02; only disk changes count, never unsaved edits) |
 | PDF of a failed build | "Result of the last successful build, {time}." View problems, and a "Build failed" badge; with no previous PDF "No PDF yet. The build finished with errors." Go to Problems (M5-02; failed outranks stale, one banner at a time) |
 | External link in the PDF | "Open this link?" with the full URL; Cancel / Open (M5-02; only web and email links) |
-| Sync stale | "This location belongs to a different revision of the file." Save and build |
+| Sync stale | "This location belongs to a different revision of the file." Save and build (M5-04: unsaved edits, or a file changed on disk since the build; no jump) |
+| Sync on a file not in the PDF | "This file isn't part of the PDF." (no action; M5-04) |
+| Sync on a deleted file | "This file was deleted since the build." (no action; M5-04) |
+| Sync without a match | "No matching location in the PDF." / "No matching location in the source." Nothing scrolls or jumps; also when SyncTeX's answer fails the round trip (M5-04) |
+| Sync outside the page | "The location is outside the visible page area." (a box outside the CropBox; no scroll, M5-04) |
+| Go to source without a selection | "Select text in the PDF first." (M5-04) |
+| PDF without SyncTeX | "This PDF has no SyncTeX data, so source and PDF can't be linked." shown under the toolbar; both sync actions disabled and described by it (M5-04) |
+| Sync results (screen readers) | "Page 2, match 1 of 3" / "Page 2"; "chapters/intro.tex, line 12" in a polite live region; several source locations: "Choose a source location" (M5-04) |
 | External conflict | "The file changed outside the editor." Compare / Reload / Keep copy |
 | Draft | "We found unsaved changes from your previous session." Review / Later |
 | No Git | "Git isn't available." Set up; don't show remote actions |

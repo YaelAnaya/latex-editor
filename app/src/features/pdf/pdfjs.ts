@@ -23,6 +23,8 @@ export interface PdfViewport {
   height: number;
   /** PDF user space → viewport (CSS pixels), for the M5-02 link overlay. */
   convertToViewportPoint?(x: number, y: number): number[];
+  /** The same mapping as a matrix `[a, b, c, d, e, f]` (M5-04 SyncTeX geometry). */
+  transform?: number[];
 }
 
 /** What the search and the text layer read of PDF.js's `TextContent` (marked-content items have no `str`). */
@@ -52,7 +54,12 @@ export interface PdfRenderTask {
 
 /** What the viewer uses of PDF.js's `PDFPageProxy`. */
 export interface PdfPage {
-  getViewport(params: { scale: number }): PdfViewport;
+  /** `rotation` is absolute (the page's /Rotate when absent). */
+  getViewport(params: { scale: number; rotation?: number }): PdfViewport;
+  /** The page's /Rotate (0, 90, 180, 270). */
+  rotate?: number;
+  /** The page's /UserUnit (1 unless the PDF says otherwise; M5-04 disables sync otherwise). */
+  userUnit?: number;
   render(params: { canvas: HTMLCanvasElement; viewport: PdfViewport; transform?: number[] }): PdfRenderTask;
   /** Frees the page's parsed resources once nothing renders it. */
   cleanup(): unknown;

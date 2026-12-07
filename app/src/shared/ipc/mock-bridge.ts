@@ -50,6 +50,15 @@ const BUILD_STATE = "workspace://build-state";
 const DIAGNOSTICS = "workspace://diagnostics";
 const FS_CHANGED = "workspace://fs-changed";
 
+/**
+ * `globalThis.__LATEX_EDITOR_MOCK_PROJECT__` (mock only, M5-04): "Open folder" opens a Project
+ * holding exactly these files (path → text) with `main` as its Main Document, instead of the demo tree.
+ */
+interface MockProjectPreset {
+  files: Record<string, string>;
+  main: string;
+}
+
 /** `globalThis.__LATEX_EDITOR_MOCK_DISK__` (mock only): another program writes a Project file. */
 interface MockDisk {
   write(path: string, text: string): void;
@@ -742,6 +751,19 @@ export function defaultHandlers(): Handlers {
       return null;
     },
     project_open_dialog: () => {
+      // M5-04: an e2e test may open a Project of its own files instead of the demo tree.
+      const preset = (globalThis as { __LATEX_EDITOR_MOCK_PROJECT__?: MockProjectPreset })
+        .__LATEX_EDITOR_MOCK_PROJECT__;
+      if (preset) {
+        tree.clear();
+        contents.clear();
+        for (const [path, text] of Object.entries(preset.files)) {
+          const parts = path.split("/");
+          for (let i = 1; i < parts.length; i++) tree.set(parts.slice(0, i).join("/"), "dir");
+          tree.set(path, "file");
+          contents.set(path, text);
+        }
+      }
       const p: MockProject = {
         id: newId(),
         displayName: "Demo",
@@ -749,7 +771,7 @@ export function defaultHandlers(): Handlers {
         lastOpenedAt: "2026-12-05T10:00:00Z",
         trusted: false,
         missing: false,
-        main: "main.tex",
+        main: preset?.main ?? "main.tex",
         candidates: [],
       };
       projects.set(p.id, p);

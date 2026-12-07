@@ -21,7 +21,14 @@ import {
   type ViewPosition,
   visiblePages,
 } from "./layout";
-import { countCancellation, isRenderingCancelled, type PdfDocument, type PdfPage, type PdfRenderTask } from "./pdfjs";
+import {
+  countCancellation,
+  isRenderingCancelled,
+  type PdfDocument,
+  type PdfPage,
+  type PdfRenderTask,
+  type PdfViewport,
+} from "./pdfjs";
 import { DEFAULT_ZOOM, scaleFor, type Zoom } from "./zoom";
 
 /** What a page's extra layers (text, links) are built from, once its canvas is painted. */
@@ -72,6 +79,12 @@ export interface PdfViewOptions {
   /** The zoom to start with (M5-02); fit width by default. */
   zoom?: Zoom;
   /**
+   * Viewer rotation added to each page's own /Rotate (0, 90, 180, 270; M5-04).
+   * There is no user control for it (owner decision D2): it exists for the
+   * geometry and a test hook.
+   */
+  rotation?: number;
+  /**
    * Where to start (page clamped to the document, M5-02). A hidden view asks
    * again when it is revealed, so it lands where the old view was then.
    */
@@ -98,6 +111,12 @@ interface Slot {
 }
 
 const never = new Promise<never>(() => {});
+const normalizeRotation = (r: number) => (((Math.round(r / 90) * 90) % 360) + 360) % 360;
+/** PDF.js's viewport at `scale`, the page's /Rotate plus `rotation` (PDF.js's `rotation` is absolute). */
+export const viewportAt = (page: PdfPage, scale: number, rotation: number): PdfViewport =>
+  rotation === 0
+    ? page.getViewport({ scale })
+    : page.getViewport({ scale, rotation: ((page.rotate ?? 0) + rotation) % 360 });
 /** Dragging the pane divider repaints once it settles, not for every frame of the drag. */
 export const RESIZE_DEBOUNCE_MS = 150;
 const devicePixelRatio = () => window.devicePixelRatio || 1;
@@ -107,6 +126,7 @@ export class PdfView {
   private readonly slots: Slot[];
   private scale = 1;
   private zoomValue: Zoom;
+  private rotationValue: number;
   private dpr = devicePixelRatio();
   private tops: number[] = [];
   private heights: number[] = [];
@@ -135,6 +155,7 @@ export class PdfView {
     this.failed = options.failed ?? never;
     this.hidden = options.hidden === true;
     this.zoomValue = options.zoom ?? DEFAULT_ZOOM;
+    this.rotationValue = normalizeRotation(options.rotation ?? 0);
     this.inner = document.createElement("div");
     this.inner.className = this.hidden ? "invisible absolute top-0 left-0" : "relative";
     this.slots = Array.from({ length: doc.numPages }, (_, i) => {
@@ -192,6 +213,72 @@ export class PdfView {
 
   get currentScale(): number {
     return this.scale;
+  }
+
+  /** The viewer rotation (added to each page's /Rotate). */
+  get rotation(): number {
+    return this.rotationValue;
+  }
+
+  /**
+   * PDF.js's viewport of `page` as this view shows it (CSS pixels): the
+   * current scale, the page's /Rotate plus the viewer rotation. Its
+   * `transform` is what the SyncTeX geometry uses (`geometry.ts`).
+   */
+  viewportOf(page: PdfPage): PdfViewport {
+    return viewportAt(page, this.scale, this.rotationValue);
+  }
+
+  /** The document's page `index` (zero-based): the one this view already read, if any. */
+  pageOf(index: number): Promise<PdfPage> {
+    const slot = this.slots[index];
+    return slot?.page ? Promise.resolve(slot.page) : this.doc.getPage(index + 1);
+  }
+
+  /** The container of page `index` (zero-based). */
+  pageElement(index: number): HTMLElement | null {
+    return this.slots[index]?.el ?? null;
+  }
+
+  /**
+   * Scrolls so that `rect` (CSS pixels inside page `index`) is centred in the
+   * view, as far as the scroll range allows; smooth unless `instant`.
+   */
+  centre(index: number, rect: { left: number; top: number; width: number; height: number }, instant: boolean): void {
+    if (this.destroyed || this.frozen || this.hidden) return;
+    const slot = this.slots[index];
+    if (!slot) return;
+    const top = (this.tops[index] ?? 0) + rect.top + rect.height / 2 - this.scroller.clientHeight / 2;
+    const left =
+      Number.parseFloat(slot.el.style.left || "0") + rect.left + rect.width / 2 - this.scroller.clientWidth / 2;
+    const to = { top: Math.max(0, top), left: Math.max(0, left) };
+    if (instant || typeof this.scroller.scrollTo !== "function") {
+      this.scroller.scrollTop = to.top;
+      this.scroller.scrollLeft = to.left;
+    } else {
+      this.scroller.scrollTo({ ...to, behavior: "smooth" });
+    }
+    this.schedule();
+  }
+
+  /** A new viewer rotation (the test hook of owner decision D2): every page is laid out and painted again. */
+  setRotation(rotation: number): void {
+    if (this.destroyed || this.frozen) return;
+    const next = normalizeRotation(rotation);
+    if (next === this.rotationValue) return;
+    const position = this.position();
+    this.rotationValue = next;
+    this.slots.forEach((_, i) => {
+      this.release(i);
+    });
+    this.scale = this.scaleNow();
+    this.layout();
+    // The same page and fraction of it stay at the top of the view.
+    const top = scrollTopFor(this.tops, this.heights, position);
+    if (this.hidden) this.target = top;
+    else this.scroller.scrollTop = top;
+    this.update();
+    this.report(true);
   }
 
   /** Where the view is now (what is stored per Main Document). */
@@ -278,7 +365,7 @@ export class PdfView {
   /** The scale the zoom means in the current view (fit modes follow its size). */
   private scaleNow(): number {
     const view = { width: this.scroller.clientWidth, height: this.scroller.clientHeight };
-    return scaleFor(this.zoomValue, view, this.firstPage);
+    return scaleFor(this.zoomValue, view, this.oriented(this.firstPage));
   }
 
   /** The `scrollTop` of the starting position (the top without one). */
@@ -357,10 +444,15 @@ export class PdfView {
     return this.hidden ? this.target : this.scroller.scrollTop;
   }
 
+  /** A page's size (its own /Rotate applied) turned by the viewer rotation. */
+  private oriented(size: Size): Size {
+    return this.rotationValue % 180 === 0 ? size : { width: size.height, height: size.width };
+  }
+
   /** Sizes and positions every page container (CSS pixels) for the current scale. */
   private layout() {
     const sizes = this.slots.map((s) => {
-      const base = s.size ?? this.firstPage;
+      const base = this.oriented(s.size ?? this.firstPage);
       return { width: base.width * this.scale, height: base.height * this.scale };
     });
     const { tops, height, width } = layoutPages(sizes);
@@ -512,7 +604,7 @@ export class PdfView {
         const own = page.getViewport({ scale: 1 });
         this.measured(i, { width: own.width, height: own.height });
         const scale = this.scale;
-        const viewport = page.getViewport({ scale });
+        const viewport = viewportAt(page, scale, this.rotationValue);
         const dims = canvasSize(
           viewport.width,
           viewport.height,

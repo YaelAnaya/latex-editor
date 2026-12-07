@@ -3,21 +3,43 @@ import { canBuild, isBusy, requestBuild, useBuild } from "@/features/build/build
 import { failureTab, showBuildFailure } from "@/features/diagnostics/buildDiagnostics";
 import { useErrorText, useLocale, useT } from "@/shared/i18n/i18n";
 import { IpcError, ipc } from "@/shared/ipc";
+import { inTauri } from "@/shared/ipc/bridge";
 import type { ExternalUrl } from "@/shared/lib/externalUrl";
 import { Button } from "@/shared/ui/button";
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuSeparator,
+  ContextMenuShortcut,
+  ContextMenuTrigger,
+} from "@/shared/ui/context-menu";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/shared/ui/dialog";
 import { useWorkspace } from "@/shared/workspace/workspaceStore";
 import { candidateMark, useArtifacts } from "./artifactStore";
 import { type Banner, paneMessages } from "./banner";
 import { attachPane, isReleased, painted, readFailed, useDocuments } from "./documents";
+import { cssToSyncTex, type Matrix, type Point, syncBoxToCss, unitSupported } from "./geometry";
 import type { ViewPosition } from "./layout";
 import { useBuildOutcomes } from "./outcomes";
 import { PdfSearchBar } from "./PdfSearchBar";
 import { PdfToolbar } from "./PdfToolbar";
-import { PdfView, type ViewState } from "./PdfView";
+import { PdfView, type ViewState, viewportAt } from "./PdfView";
 import { createPageLayers, type LinkTarget, type PageLayerHandle } from "./pageLayers";
 import type { PdfDocument } from "./pdfjs";
+import { FORWARD_KEYS, FORWARD_SHORTCUT, SYNC_UNAVAILABLE_ID, SyncBar, useSyncUnavailable } from "./SyncBar";
 import { closeSearch, documentChanged, openSearch, search, useSearch } from "./searchStore";
+import {
+  markUnitBlocked,
+  pageBoxes,
+  type SyncHighlight,
+  type SyncMessage,
+  syncForward,
+  syncInverse,
+  takePdfFocus,
+  useSync,
+} from "./sync";
+import { createSyncLayer, type OverlayHit, type SyncLayer } from "./syncOverlay";
 import { rememberViewer, useViewerState } from "./viewerState";
 import { DEFAULT_ZOOM, isFitMode, type Zoom, zoomIn, zoomOut } from "./zoom";
 
@@ -42,10 +64,51 @@ const isMod = (e: KeyboardEvent) => (e.metaKey || e.ctrlKey) && !e.altKey;
 
 /** A view and the text/link layers of its painted pages. */
 interface Shown {
+  /** The Artifact it shows. */
+  id: string;
   view: PdfView;
   doc: PdfDocument;
   mainDocument: string;
   layers: Map<number, PageLayerHandle>;
+  /** The SyncTeX overlay of each painted page (M5-04). */
+  syncLayers: Map<number, SyncLayer>;
+}
+
+/**
+ * Installed by e2e tests outside Tauri (never in the app): the pane fills it
+ * with hooks to rotate the view (no user control, owner decision D2) and to
+ * set an exact zoom.
+ */
+interface PdfTestHook {
+  rotate?(degrees: number): void;
+  zoom?(zoom: Zoom): void;
+}
+const testHook = () =>
+  inTauri() ? undefined : (globalThis as { __LATEX_EDITOR_PDF_HOOK__?: PdfTestHook }).__LATEX_EDITOR_PDF_HOOK__;
+/** How far (CSS pixels) the pointer may move between an Alt press and release for it to be a click. */
+const ALT_CLICK_SLOP = 4;
+
+const reducedMotion = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/** Whether `node` is inside a page's text layer. */
+const inTextLayer = (node: Node | null) =>
+  !!(node instanceof Element ? node : node?.parentElement)?.closest(".textLayer");
+
+/** The client point at the start of `r`: the centre of its first character (owner decision D7). */
+function startPoint(r: Range): Point | null {
+  const node = r.startContainer;
+  const probe = document.createRange();
+  let rect: DOMRect | undefined;
+  if (node.nodeType === Node.TEXT_NODE) {
+    const len = (node as Text).length;
+    const at = Math.max(0, Math.min(r.startOffset, len - 1));
+    probe.setStart(node, at);
+    probe.setEnd(node, Math.min(len, at + 1));
+    rect = probe.getClientRects()[0];
+  }
+  rect ??= r.getClientRects()[0];
+  if (!rect || (rect.width === 0 && rect.height === 0)) return null;
+  return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
 }
 
 /**
@@ -59,7 +122,9 @@ interface Shown {
  * when the PDF got shorter), drawn before the old pages go. The ready
  * message, the banners and the search count reach polite live regions;
  * "opening" doesn't, so an automatic Build after each save isn't announced
- * twice.
+ * twice. SyncTeX (M5-04, `sync.ts`): the forward result is drawn on each
+ * painted page's overlay and scrolled to; Alt+Click on a page and "Go to
+ * source from selected point" convert a page point with `geometry.ts`.
  */
 export function PdfPane() {
   const t = useT();
@@ -91,6 +156,10 @@ export function PdfPane() {
   const [view, setView] = useState<ViewState | null>(null);
   const [exported, setExported] = useState<{ text: string; tone: "ok" | "error" } | null>(null);
   const [link, setLink] = useState<{ url: ExternalUrl; from: HTMLElement } | null>(null);
+  /** The PDF's context menu: whether Copy has something to copy. */
+  const [hasSelection, setHasSelection] = useState(false);
+  /** What the PDF's context menu runs once it has closed. */
+  const menuAction = useRef<(() => void) | null>(null);
   /** The link whose confirmation is open: the focus goes back to it. */
   const linkFrom = useRef<HTMLElement | null>(null);
   // Read when the pages are created; a language switch applies to the next document.
@@ -102,17 +171,215 @@ export function PdfPane() {
   };
   const labels = useRef(texts);
   labels.current = texts;
+  const project = useRef(projectId);
+  project.current = projectId;
+  const syncOff = useSyncUnavailable();
+  /** The last text selection made in the pages (D7): a toolbar click or a menu may take the live one away. */
+  const remembered = useRef<Range | null>(null);
+  /** The viewer rotation set through the test hook (D2): new views keep it. */
+  const rotation = useRef(0);
+  /** The forward result the view was last scrolled to (`artifactId:reveal`). */
+  const revealed = useRef<string | null>(null);
+
+  /** Page CSS point `css` of page `index` of `s`, in SyncTeX space (`geometry.ts`), or why not. */
+  const locate = async (
+    s: Shown,
+    index: number,
+    css: Point,
+    shownAs: { scale: number; rotation: number },
+  ): Promise<{ page: number; point: Point } | SyncMessage> => {
+    const pid = project.current;
+    const page = await s.view.pageOf(index);
+    if (!unitSupported(page.userUnit)) return { kind: "unavailable", reason: "userUnit" };
+    const boxes = pid ? (await pageBoxes(pid, s.id))[index] : undefined;
+    // The page as it was shown when the point was taken (a zoom meanwhile doesn't move it).
+    const m = viewportAt(page, shownAs.scale, shownAs.rotation).transform;
+    if (!boxes || !m || m.length !== 6) return { kind: "noMatch", direction: "source" };
+    return { page: index + 1, point: cssToSyncTex(m as unknown as Matrix, boxes, css) };
+  };
+
+  /** The page of the view on screen that holds `target`, if any. */
+  const pageAt = (s: Shown, target: Node | null) => {
+    const el = (target instanceof Element ? target : target?.parentElement)?.closest<HTMLElement>("[data-page]");
+    const index = el ? Number(el.dataset.page) - 1 : -1;
+    return el && s.view.pageElement(index) === el ? { el, index } : null;
+  };
+
+  /** Inverse search at a client point of a page (Alt+Click, or the start of the selection). */
+  const inverseAt = (client: Point, target: Node | null, from?: HTMLElement | null) => {
+    const s = views.current.onScreen;
+    const at = s && !s.view.retired ? pageAt(s, target) : null;
+    if (!s || !at) return;
+    // Relative to the page container's own rectangle (CSS pixels), never canvas pixels.
+    const r = at.el.getBoundingClientRect();
+    const css = { x: client.x - r.left, y: client.y - r.top };
+    const shownAs = { scale: s.view.currentScale, rotation: s.view.rotation };
+    void syncInverse(() => locate(s, at.index, css, shownAs), s.id, from);
+  };
+
+  /** Some text of the pages' text layer is selected (what the context menu's Copy copies). */
+  const selectionInPages = () => {
+    const el = scroller.current;
+    const sel = document.getSelection();
+    if (!el || !sel || sel.rangeCount === 0 || sel.isCollapsed) return false;
+    const r = sel.getRangeAt(0);
+    return el.contains(r.startContainer) && inTextLayer(r.startContainer) && sel.toString().length > 0;
+  };
+
+  /** "Go to source from selected point": the start of the text selection in the pages (owner decision D7). */
+  const goToSource = (from?: HTMLElement | null) => {
+    const s = views.current.onScreen;
+    const el = scroller.current;
+    const sel = document.getSelection();
+    let range: Range | null = null;
+    if (el && sel && sel.rangeCount > 0 && !sel.isCollapsed) {
+      const r = sel.getRangeAt(0);
+      if (el.contains(r.startContainer) && inTextLayer(r.startContainer)) range = r;
+    }
+    const kept = remembered.current;
+    if (!range && kept && !kept.collapsed && kept.startContainer.isConnected) range = kept;
+    const point = range ? startPoint(range) : null;
+    if (!s || !range || !point) {
+      void syncInverse(async () => ({ kind: "noSelection" }), s?.id ?? null, from);
+      return;
+    }
+    inverseAt(point, range.startContainer, from);
+  };
+
+  // Alt/Option+Click on a page: no text selection starts and no link is followed (capture phase,
+  // before the links' own handlers); the click goes to the source instead.
+  // An Alt+drag (the pointer moved past ALT_CLICK_SLOP between press and release) is not a click.
+  const altDown = useRef<Point | null>(null);
+  const pointer = useRef({ down: (_e: MouseEvent) => {}, click: (_e: MouseEvent) => {} });
+  pointer.current = {
+    down: (e) => {
+      altDown.current = e.altKey && e.button === 0 ? { x: e.clientX, y: e.clientY } : null;
+      if (altDown.current) e.preventDefault();
+    },
+    click: (e) => {
+      const down = altDown.current;
+      altDown.current = null;
+      if (!e.altKey || e.button !== 0) return;
+      // An Alt click never follows a link or selects, even when it is not taken as a sync.
+      e.preventDefault();
+      e.stopPropagation();
+      if (!down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > ALT_CLICK_SLOP) return;
+      inverseAt({ x: e.clientX, y: e.clientY }, e.target as Node | null);
+    },
+  };
+  const listeners = useRef({
+    down: (e: MouseEvent) => pointer.current.down(e),
+    click: (e: MouseEvent) => pointer.current.click(e),
+  }).current;
 
   // A ref callback runs before React removes the element, while it still holds the focus.
-  const setScroller = useCallback((el: HTMLDivElement | null) => {
-    const old = scroller.current;
-    if (!el && old?.contains(document.activeElement)) lostFocus.current = true;
-    scroller.current = el;
+  const setScroller = useCallback(
+    (el: HTMLDivElement | null) => {
+      const old = scroller.current;
+      if (!el && old?.contains(document.activeElement)) lostFocus.current = true;
+      if (old && old !== el) {
+        old.removeEventListener("mousedown", listeners.down, true);
+        old.removeEventListener("click", listeners.click, true);
+      }
+      if (el && old !== el) {
+        el.addEventListener("mousedown", listeners.down, true);
+        el.addEventListener("click", listeners.click, true);
+      }
+      scroller.current = el;
+    },
+    [listeners],
+  );
+
+  // The selection made in the pages is remembered until another one replaces it or a click in the pages clears it.
+  useEffect(() => {
+    const onSelection = () => {
+      const el = scroller.current;
+      const sel = document.getSelection();
+      if (!el || !sel || sel.rangeCount === 0) return;
+      const r = sel.getRangeAt(0);
+      if (!sel.isCollapsed) {
+        remembered.current = el.contains(r.startContainer) && inTextLayer(r.startContainer) ? r.cloneRange() : null;
+      } else if (el.contains(sel.anchorNode)) remembered.current = null;
+    };
+    document.addEventListener("selectionchange", onSelection);
+    return () => document.removeEventListener("selectionchange", onSelection);
   }, []);
+
+  /** Draws the forward result on the painted pages of `s` (nothing when it belongs to another Artifact). */
+  const paintSync = useCallback((s: Shown | null) => {
+    if (!s || s.view.retired) return;
+    const h = useSync.getState().highlight;
+    const pid = project.current;
+    if (!h || h.artifactId !== s.id || !pid) {
+      for (const layer of s.syncLayers.values()) layer.draw([]);
+      return;
+    }
+    void pageBoxes(pid, s.id).then(
+      async (pages) => {
+        for (const [index, layer] of [...s.syncLayers]) {
+          const page = await s.view.pageOf(index);
+          if (useSync.getState().highlight !== h || s.view.retired) return;
+          const m = s.view.viewportOf(page).transform;
+          const g = pages[index];
+          const hits: OverlayHit[] =
+            m && g
+              ? h.boxes.flatMap((b, i) =>
+                  b.page === index + 1 && !h.outside[i]
+                    ? [
+                        {
+                          rect: syncBoxToCss(m as unknown as Matrix, g, b),
+                          current: i === h.current,
+                          n: i + 1,
+                          total: h.boxes.length,
+                        },
+                      ]
+                    : [],
+                )
+              : [];
+          if (s.syncLayers.get(index) === layer) layer.draw(hits);
+        }
+      },
+      () => {},
+    );
+  }, []);
+
+  /** Scrolls the current box of a forward result to the centre of the pane (instant under reduced motion). */
+  const revealSync = useCallback((s: Shown, h: SyncHighlight) => {
+    const box = h.boxes[h.current];
+    const pid = project.current;
+    if (!box || h.outside[h.current] || !pid || s.view.retired) return;
+    revealed.current = `${h.artifactId}:${h.reveal}`;
+    void (async () => {
+      const [pages, page] = await Promise.all([pageBoxes(pid, s.id), s.view.pageOf(box.page - 1)]);
+      if (useSync.getState().highlight?.reveal !== h.reveal || s.view.retired) return;
+      if (!unitSupported(page.userUnit)) {
+        markUnitBlocked(s.id, true);
+        return;
+      }
+      const m = s.view.viewportOf(page).transform;
+      const g = pages[box.page - 1];
+      if (m && g) s.view.centre(box.page - 1, syncBoxToCss(m as unknown as Matrix, g, box), reducedMotion());
+    })().catch(() => {});
+  }, []);
+
+  // The forward result follows the store: drawn on the painted pages, scrolled to when it is new or cycled.
+  useEffect(
+    () =>
+      useSync.subscribe((s, prev) => {
+        if (s.highlight === prev.highlight) return;
+        const on = views.current.onScreen;
+        paintSync(on);
+        const h = s.highlight;
+        if (on && h && h.artifactId === on.id && h.reveal !== prev.highlight?.reveal) revealSync(on, h);
+      }),
+    [paintSync, revealSync],
+  );
 
   useEffect(() => {
     const detach = attachPane();
     const v = views.current;
+    // Compact width: a sync action swapped the editor (which had the focus) for this pane.
+    if (takePdfFocus()) pane.current?.focus();
     return () => {
       v.pending?.view.destroy();
       v.onScreen?.view.destroy();
@@ -196,7 +463,9 @@ export function PdfPane() {
     const position = (): ViewPosition | null =>
       previous ? previous.view.position() : stored ? { page: stored.page, offset: stored.offset } : null;
     const layers = new Map<number, PageLayerHandle>();
+    const syncLayers = new Map<number, SyncLayer>();
     const entry: { current: Shown | null } = { current: null };
+    remembered.current = null;
     const onInternal = (target: LinkTarget) => {
       const s = entry.current;
       if (!s) return;
@@ -210,12 +479,19 @@ export function PdfPane() {
       failed: shown.load.failed,
       hidden: previous !== null,
       zoom,
+      rotation: previous?.view.rotation ?? rotation.current,
       position,
       onReveal: () => {
         if (!entry.current || v.pending !== entry.current) return;
         v.onScreen?.view.destroy();
         v.onScreen = v.pending;
         v.pending = null;
+        // A forward result for this PDF that arrived while it was being drawn hidden: shown now.
+        const h = useSync.getState().highlight;
+        if (h && h.artifactId === shown.id && revealed.current !== `${h.artifactId}:${h.reveal}`) {
+          paintSync(entry.current);
+          revealSync(entry.current, h);
+        }
       },
       onFirstPaint: () => {
         painted(shown);
@@ -264,15 +540,22 @@ export function PdfPane() {
               m.page === ctx.index ? [{ begin: m.begin, end: m.end, selected: i === current }] : [],
             ),
           );
+        // The SyncTeX overlay, with the forward result if it has a box on this page.
+        const sync = createSyncLayer(ctx.el);
+        syncLayers.set(ctx.index, sync);
+        if (!unitSupported(ctx.page.userUnit)) markUnitBlocked(shown.id);
+        if (entry.current) paintSync(entry.current);
         return {
           dispose: () => {
             if (layers.get(ctx.index) === handle) layers.delete(ctx.index);
+            if (syncLayers.get(ctx.index) === sync) syncLayers.delete(ctx.index);
             handle.dispose();
+            sync.dispose();
           },
         };
       },
     });
-    entry.current = { view, doc: shown.doc, mainDocument: shown.mainDocument, layers };
+    entry.current = { id: shown.id, view, doc: shown.doc, mainDocument: shown.mainDocument, layers, syncLayers };
     if (previous) v.pending = entry.current;
     else {
       v.onScreen = entry.current;
@@ -283,12 +566,32 @@ export function PdfPane() {
         zoom: view.zoom,
         count: view.count,
       });
+      // A forward result that arrived while the pane was hidden is shown now.
+      const h = useSync.getState().highlight;
+      if (h && h.artifactId === shown.id && revealed.current !== `${h.artifactId}:${h.reveal}`)
+        revealSync(entry.current, h);
     }
     // An update of the same Main Document runs an open search again silently (no scroll).
     documentChanged(shown.doc, view.currentPage() - 1, previous !== null);
-  }, [shown, loadedFor, projectId]);
+  }, [shown, loadedFor, projectId, paintSync, revealSync]);
 
   const onScreen = () => views.current.onScreen?.view ?? null;
+
+  // E2E only: a test installs `__LATEX_EDITOR_PDF_HOOK__` and gets the viewer rotation (no user
+  // control, owner decision D2) and an exact zoom.
+  useEffect(() => {
+    const hook = testHook();
+    if (!hook) return;
+    hook.rotate = (degrees) => {
+      rotation.current = degrees;
+      views.current.onScreen?.view.setRotation(degrees);
+    };
+    hook.zoom = (zoom) => views.current.onScreen?.view.setZoom(zoom);
+    return () => {
+      delete hook.rotate;
+      delete hook.zoom;
+    };
+  }, []);
 
   const setZoom = (zoom: Zoom) => onScreen()?.setZoom(zoom);
   const zoomBy = (dir: 1 | -1) => {
@@ -491,6 +794,11 @@ export function PdfPane() {
         onExport={() => void exportPdf()}
         failed={messages.failedBadge}
         outOfDate={messages.outOfDate}
+        onShowInPdf={(from) => void syncForward(from)}
+        onGoToSource={goToSource}
+        syncOff={syncOff ? SYNC_UNAVAILABLE_ID : null}
+        forwardKeys={FORWARD_KEYS}
+        forwardShortcut={FORWARD_SHORTCUT}
       />
       {searchOpen && shown && (
         <PdfSearchBar
@@ -501,6 +809,7 @@ export function PdfPane() {
           onClose={closeSearchBar}
         />
       )}
+      <SyncBar />
       {statusLines.length > 0 && (
         <div className="shrink-0 space-y-1 px-4 text-sm text-muted-foreground">
           {statusLines.map((m) => (
@@ -510,7 +819,7 @@ export function PdfPane() {
           ))}
         </div>
       )}
-      <div aria-live="polite" className="shrink-0 text-sm empty:hidden">
+      <div aria-live="polite" className="shrink-0 text-sm">
         {banner && (
           <div
             data-banner={messages.banner?.kind}
@@ -546,15 +855,53 @@ export function PdfPane() {
         )}
       </div>
       {shown && (
-        <div
-          ref={setScroller}
-          // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrollable region must be reachable by keyboard (axe scrollable-region-focusable).
-          tabIndex={0}
-          role="document"
-          aria-label={t("pdf.pages")}
-          onKeyDown={onPagesKey}
-          className="relative min-h-0 flex-1 overflow-auto [overflow-anchor:none] focus-visible:outline-2 focus-visible:outline-ring"
-        />
+        <ContextMenu onOpenChange={(open) => open && setHasSelection(selectionInPages())}>
+          <ContextMenuTrigger asChild>
+            <div
+              ref={setScroller}
+              // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrollable region must be reachable by keyboard (axe scrollable-region-focusable).
+              tabIndex={0}
+              role="document"
+              aria-label={t("pdf.pages")}
+              onKeyDown={onPagesKey}
+              className="relative min-h-0 flex-1 overflow-auto [overflow-anchor:none] focus-visible:outline-2 focus-visible:outline-ring"
+            />
+          </ContextMenuTrigger>
+          <ContextMenuContent
+            aria-label={t("sync.pdfMenu")}
+            onCloseAutoFocus={(e) => {
+              // Back to the pages; an action chosen in the menu runs only now, once the menu (which keeps
+              // the focus while it is open) is gone, so an inverse jump can move the focus to the editor.
+              e.preventDefault();
+              scroller.current?.focus();
+              const run = menuAction.current;
+              menuAction.current = null;
+              run?.();
+            }}
+          >
+            <ContextMenuItem disabled={!hasSelection} onSelect={() => document.execCommand("copy")}>
+              {t("sync.copy")}
+            </ContextMenuItem>
+            <ContextMenuSeparator />
+            <ContextMenuItem
+              disabled={syncOff !== null}
+              aria-describedby={syncOff ? SYNC_UNAVAILABLE_ID : undefined}
+              onSelect={() => {
+                menuAction.current = () => goToSource(scroller.current);
+              }}
+            >
+              {t("sync.goToSource")}
+            </ContextMenuItem>
+            <ContextMenuItem
+              disabled={syncOff !== null}
+              aria-describedby={syncOff ? SYNC_UNAVAILABLE_ID : undefined}
+              onSelect={() => void syncForward(scroller.current)}
+            >
+              {t("sync.showInPdf")}
+              <ContextMenuShortcut>{FORWARD_SHORTCUT}</ContextMenuShortcut>
+            </ContextMenuItem>
+          </ContextMenuContent>
+        </ContextMenu>
       )}
       <Dialog open={link !== null} onOpenChange={(o) => !o && setLink(null)}>
         <DialogContent

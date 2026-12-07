@@ -166,8 +166,8 @@ Gate: complete traceability matrix approved, no open P0s, no known data loss, na
 | FR-04 | M3-04 | Real hover + sanitizer test |
 | FR-05 | M3-04 | Multi-file definition/reference |
 | FR-06 | M4-01/02/03 | Real compilation, timeout/cancel |
-| FR-07 | M5-01/02 | Real PDF + visual smoke |
-| FR-08 | M5-03/04 | Geometric fixtures and inverse/forward |
+| FR-07 | M5-01/02 | Real PDF + visual smoke. Evidence: `app/e2e/pdf.spec.ts`, `app/e2e/pdf-viewer.spec.ts` (real PDF.js in WebKit under the CSP: 100-page PDF, cancellation, corrupt fallback, toolbar, search, zoom, position kept, export, banners); the M5 phase gate in `app/e2e/synctex.spec.ts` (update keeps the position, the last PDF stays on a failed Build); manual macOS release-build check in the M5 PRs |
+| FR-08 | M5-03/04 | Geometric fixtures and inverse/forward. Evidence: `crates/infrastructure/tests/synctex_real.rs` (real TeX, three engines, `\input`, Unicode, alternatives, per-file stale guard, the phase gate's backend half), `crates/domain/src/synctex/tests.rs` (recorded CLI output), `app/src/features/pdf/geometry.test.ts` (round trips with real PDF.js viewports of the recorded `main`/`cropped`/`rotated` PDFs), `app/e2e/synctex.spec.ts` (forward/inverse matrix zoom × rotation × DPR on the recorded PDFs within the TRD tolerance, guards, no loops, keyboard only, phase gate); manual macOS Retina/external-display run in the M5-04 PR |
 | FR-09 | M3-05, M4-04 | LSP/build diagnostics and logs |
 | FR-10 | M3-05 | Outline and versioning |
 | FR-11 | M6-01/02 | Parser, insertion and BibTeX/Biber build |

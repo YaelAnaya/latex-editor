@@ -185,3 +185,68 @@
   outline: 2px solid var(--ring);
   outline-offset: 1px;
 }
+
+/*
+ * The SyncTeX overlay (M5-04): above the canvas, the text layer and the links,
+ * never in the way of the pointer. Pages stay white in the dark theme, so the
+ * colours are fixed, not theme tokens: blue-700 (6.7:1 on white) for the
+ * current box and gray-600 (7.6:1) for alternatives, both over 3:1. Not colour
+ * alone: a solid or dashed 2 px outline, a fill, and the number. No animation.
+ */
+.pdf-sync-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+}
+.pdf-sync-hit {
+  position: absolute;
+  box-sizing: border-box;
+  border-radius: 2px;
+}
+.pdf-sync-current {
+  outline: 2px solid #1d4ed8;
+  background: rgb(37 99 235 / 0.16);
+}
+.pdf-sync-alternative {
+  outline: 2px dashed #4b5563;
+  background: rgb(75 85 99 / 0.08);
+}
+.pdf-sync-n {
+  position: absolute;
+  top: -2px;
+  left: -2px;
+  transform: translateX(-100%);
+  min-width: 1.1em;
+  padding: 0 3px;
+  border-radius: 2px;
+  font:
+    600 11px / 1.4 system-ui,
+    sans-serif;
+  text-align: center;
+  color: #fff;
+  background: #4b5563;
+}
+.pdf-sync-current .pdf-sync-n {
+  background: #1d4ed8;
+}
+/* Forced colours (Windows High Contrast, macOS Increase Contrast via forced colours): system colours, no fill. */
+@media (forced-colors: active) {
+  .pdf-sync-hit,
+  .pdf-sync-n {
+    forced-color-adjust: none;
+  }
+  .pdf-sync-current {
+    background: transparent;
+    outline-color: Highlight;
+  }
+  .pdf-sync-alternative {
+    background: transparent;
+    outline-color: CanvasText;
+  }
+  .pdf-sync-n,
+  .pdf-sync-current .pdf-sync-n {
+    color: HighlightText;
+    background: Highlight;
+  }
+}

@@ -346,6 +346,42 @@ pub fn freshness_of(
         .collect())
 }
 
+/// Inverse locations checked by a forward round trip at most (the CLI
+/// usually answers one or two; the rest are dropped unchecked).
+pub const MAX_ROUND_TRIPS: usize = 4;
+
+/// The inverse round trip (M5-04, [`domain::synctex::holds_point`]): each
+/// candidate of `synctex edit` at `page`:`x`:`y` is kept only if `synctex
+/// view` of its line (under the name TeX recorded) gives a box on that page
+/// holding the point; at most [`MAX_ROUND_TRIPS`] are checked, in order. A
+/// name that can't be given to the CLI drops its candidate; a failing CLI
+/// fails the request. None kept: an empty list (no jump).
+pub async fn confirm_inverse(
+    runner: &dyn SyncTexRunner,
+    tool: &Path,
+    files: &LocatedArtifact,
+    candidates: Vec<(domain::synctex::SyncLocation, String)>,
+    page: u32,
+    x: f64,
+    y: f64,
+) -> Result<Vec<domain::synctex::SyncLocation>, SyncError> {
+    let mut kept = Vec::new();
+    for (location, input) in candidates.into_iter().take(MAX_ROUND_TRIPS) {
+        let args = match view_args(location.line, Path::new(&input), &files.pdf) {
+            Ok(a) => a,
+            Err(SyncError::UnsafePath(_)) => continue,
+            Err(e) => return Err(e),
+        };
+        let out = runner.run(spec(tool, args, &files.dir)).await?;
+        let text = domain::synctex::whole_lines(&out.stdout, out.truncated);
+        let boxes = domain::synctex::forward_boxes(&domain::synctex::parse_view(text).records);
+        if domain::synctex::holds_point(&boxes, page, x, y) {
+            kept.push(location);
+        }
+    }
+    Ok(kept)
+}
+
 /// The names TeX recorded for one Project path (usually one; two when the
 /// file was `\input` under two spellings), at most [`MAX_SPELLINGS`]. Empty:
 /// TeX never read that file, so there is nothing to find.
@@ -365,6 +401,159 @@ pub fn spellings(inputs: &[String], paths: &ProjectPaths, path: &str) -> Vec<Str
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Answers `synctex view` per `-i` token with canned output; counts calls.
+    struct FakeView {
+        answers: Vec<(&'static str, String)>,
+        calls: std::sync::Mutex<Vec<String>>,
+    }
+
+    impl SyncTexRunner for FakeView {
+        fn run(&self, spec: ProcessSpec) -> BoxFuture<'_, Result<SyncTexOutput, SyncError>> {
+            let token = spec.args[2].to_string_lossy().into_owned();
+            self.calls.lock().unwrap().push(token.clone());
+            let out = self
+                .answers
+                .iter()
+                .find(|(t, _)| token == *t)
+                .map(|(_, o)| o.clone())
+                .unwrap_or_else(|| "SyncTeX result begin\nSyncTeX result end\n".into());
+            Box::pin(async move {
+                Ok(SyncTexOutput {
+                    stdout: out,
+                    truncated: false,
+                })
+            })
+        }
+    }
+
+    /// The fake's futures are ready at once: poll once.
+    fn ready<T>(f: impl std::future::Future<Output = T>) -> T {
+        let mut f = std::pin::pin!(f);
+        match f
+            .as_mut()
+            .poll(&mut std::task::Context::from_waker(std::task::Waker::noop()))
+        {
+            std::task::Poll::Ready(v) => v,
+            std::task::Poll::Pending => panic!("the fake runner never waits"),
+        }
+    }
+
+    fn view(page: u32, h: f64, v: f64, w: f64, hh: f64) -> String {
+        format!(
+            "SyncTeX result begin\nOutput:/a/main.pdf\nPage:{page}\nx:{h}\ny:{v}\nh:{h}\nv:{v}\nW:{w}\nH:{hh}\nbefore:\noffset:0\nmiddle:\nafter:\nSyncTeX result end\n"
+        )
+    }
+
+    fn loc(path: &str, line: u32) -> domain::synctex::SyncLocation {
+        domain::synctex::SyncLocation {
+            path: path.into(),
+            line,
+            column: None,
+        }
+    }
+
+    #[test]
+    fn the_inverse_round_trip_keeps_only_lines_whose_box_holds_the_point() {
+        let files = LocatedArtifact {
+            dir: "/c/projects/p/artifacts/b".into(),
+            pdf: "/c/projects/p/artifacts/b/main.pdf".into(),
+        };
+        // multi-file: a point on "Equation" of method.tex line 9 (page 1, y 448)
+        // answered main.tex line 9 (`\title`, typeset at the top of page 1).
+        let runner = FakeView {
+            answers: vec![
+                ("9:0:/s/src/main.tex", view(1, 210.0, 118.0, 175.0, 17.2)),
+                (
+                    "9:0:/s/src/./chapters/method.tex",
+                    view(1, 133.8, 453.0, 343.7, 10.0),
+                ),
+                (
+                    "4:0:/s/src/./chapters/intro.tex",
+                    view(2, 133.8, 453.0, 343.7, 10.0),
+                ),
+            ],
+            calls: Default::default(),
+        };
+        let tool = Path::new("/tex/synctex");
+        let c = |p: &str, l: u32, input: &str| (loc(p, l), input.to_owned());
+        // The wrong answer alone: nothing (no jump).
+        let kept = ready(confirm_inverse(
+            &runner,
+            tool,
+            &files,
+            vec![c("main.tex", 9, "/s/src/main.tex")],
+            1,
+            140.0,
+            448.0,
+        ))
+        .unwrap();
+        assert_eq!(kept, vec![]);
+        // With the right one too: only it; a box on another page doesn't hold the point.
+        let kept = ready(confirm_inverse(
+            &runner,
+            tool,
+            &files,
+            vec![
+                c("main.tex", 9, "/s/src/main.tex"),
+                c("chapters/method.tex", 9, "/s/src/./chapters/method.tex"),
+                c("chapters/intro.tex", 4, "/s/src/./chapters/intro.tex"),
+            ],
+            1,
+            140.0,
+            448.0,
+        ))
+        .unwrap();
+        assert_eq!(kept, vec![loc("chapters/method.tex", 9)]);
+        // Tolerance: 2 pt left/right/above (box x 133.8..477.5, y 443..453); below the
+        // baseline max(4 pt, H/2 = 5 pt) for descenders.
+        for (x, y, ok) in [
+            (131.9, 448.0, true),
+            (131.7, 448.0, false),
+            (479.4, 448.0, true),
+            (479.6, 448.0, false),
+            (140.0, 441.1, true),
+            (140.0, 440.9, false),
+            (140.0, 457.9, true),
+            (140.0, 458.1, false),
+        ] {
+            let kept = ready(confirm_inverse(
+                &runner,
+                tool,
+                &files,
+                vec![c("chapters/method.tex", 9, "/s/src/./chapters/method.tex")],
+                1,
+                x,
+                y,
+            ))
+            .unwrap();
+            assert_eq!(kept.len() == 1, ok, "({x}, {y})");
+        }
+        // Bounded: at most MAX_ROUND_TRIPS calls; an unsafe name is dropped without a call.
+        runner.calls.lock().unwrap().clear();
+        let many: Vec<_> = (1..=10)
+            .map(|l| c("chapters/method.tex", l, "/s/src/./chapters/method.tex"))
+            .chain([c("x.tex", 1, "/s/src/$x.tex")])
+            .collect();
+        let _ = ready(confirm_inverse(
+            &runner, tool, &files, many, 1, 140.0, 448.0,
+        ))
+        .unwrap();
+        assert_eq!(runner.calls.lock().unwrap().len(), MAX_ROUND_TRIPS);
+        runner.calls.lock().unwrap().clear();
+        let kept = ready(confirm_inverse(
+            &runner,
+            tool,
+            &files,
+            vec![c("x.tex", 1, "/s/src/$x.tex")],
+            1,
+            140.0,
+            448.0,
+        ))
+        .unwrap();
+        assert!(kept.is_empty());
+        assert!(runner.calls.lock().unwrap().is_empty());
+    }
 
     #[test]
     fn the_argv_shape_is_fixed_and_no_token_is_an_option() {

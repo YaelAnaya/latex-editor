@@ -31,6 +31,8 @@ const BYTES_MARKER = /^% mock: pdf-bytes=(\d+)\s*$/m;
 const TEXT_MARKER = /^% mock: pdf-text=(.+?)\s*$/m;
 /** …page 1 gets three links: to the last page (at most 3), to `MOCK_LINK_URL` and a `javascript:` one. */
 export const MOCK_LINKS_MARKER = "% mock: pdf-links";
+/** …the engine wrote no SyncTeX file: the Artifact has `hasSyncTex: false` (M5-04). */
+export const MOCK_NO_SYNCTEX_MARKER = "% mock: no-synctex";
 export const MOCK_LINK_URL = "https://example.com/report?lang=es&q=1#top";
 /** Bounds of the shaped mock PDF, so a typo can't exhaust memory. */
 const MAX_MOCK_PAGES = 2000;
@@ -346,7 +348,7 @@ export function createMockArtifacts(host: MockArtifactHost) {
         buildId,
         mainDocument: main,
         byteLength: source?.includes(MOCK_OVERSIZE_PDF_MARKER) ? OVERSIZE_BYTE_LENGTH : bytes.length,
-        hasSyncTex: true,
+        hasSyncTex: !source?.includes(MOCK_NO_SYNCTEX_MARKER),
         viewerValidated: false,
         stale: false,
         builtAt: "2026-12-06T10:00:00Z",

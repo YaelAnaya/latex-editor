@@ -189,12 +189,14 @@ test("pdf toolbar and search, keyboard only: toolbar arrows, page field, zoom ke
   await expect(toolbar(page).getByRole("button", { name: "Next page" })).toBeFocused();
   await page.keyboard.press("ArrowRight");
   await expect(toolbar(page).getByRole("button", { name: "Zoom out" })).toBeFocused();
+  // The last control is SyncTeX's "Go to source from selected point" (M5-04).
+  const last = toolbar(page).getByRole("button", { name: "Go to source from selected point" });
   await page.keyboard.press("End");
-  await expect(toolbar(page).getByRole("button", { name: "Export PDF…" })).toBeFocused();
+  await expect(last).toBeFocused();
   await page.keyboard.press("ArrowRight");
   await expect(prev).toBeFocused(); // wraps
   await page.keyboard.press("ArrowLeft");
-  await expect(toolbar(page).getByRole("button", { name: "Export PDF…" })).toBeFocused();
+  await expect(last).toBeFocused();
   await page.keyboard.press("Home");
   await expect(prev).toBeFocused();
   await page.keyboard.press("ArrowRight");

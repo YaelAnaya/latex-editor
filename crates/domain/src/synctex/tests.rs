@@ -523,3 +523,43 @@ fn huge_or_non_finite_boxes_fall_back_like_pdfjs() {
     assert_eq!(page_boxes(None, None, Some(i64::MAX)).rotate, 0);
     assert_eq!(page_boxes(None, None, Some(i64::MIN)).rotate, 0);
 }
+
+#[test]
+fn the_round_trip_check_holds_every_recorded_marker_point() {
+    // Every recorded `synctex view` box holds its own centre and its left and
+    // right ends (where a word sits), on its page only: the M5-04 round trip
+    // drops none of the recorded answers.
+    for name in [
+        "main-view-MARKALPHA.txt",
+        "main-view-MARKBETA.txt",
+        "main-view-MARKDELTA.txt",
+        "main-view-MARKEPSILON.txt",
+        "main-view-MARKGAMMA.txt",
+        "cropped-view-MARKCROPA.txt",
+        "cropped-view-MARKCROPB.txt",
+        "rotated-view-MARKROTA.txt",
+        "rotated-view-MARKROTB.txt",
+        "alternatives-view-MARKZETA.txt",
+    ] {
+        let boxes = forward_boxes(&parse_view(&recorded(name)).records);
+        assert!(!boxes.is_empty(), "{name}");
+        for b in &boxes {
+            let mid = b.y + b.height / 2.0;
+            for x in [b.x + 1.0, b.x + b.width / 2.0, b.x + b.width - 1.0] {
+                assert!(holds_point(&boxes, b.page, x, mid), "{name} at {x}");
+            }
+            // On a descender just below the baseline.
+            assert!(
+                holds_point(&boxes, b.page, b.x + 5.0, b.y + b.height + 2.0),
+                "{name}"
+            );
+            // Not on another page, not a line above or below.
+            assert!(!holds_point(&[*b], b.page + 1, b.x + 5.0, mid), "{name}");
+            assert!(!holds_point(&[*b], b.page, b.x + 5.0, b.y - 12.0), "{name}");
+            assert!(
+                !holds_point(&[*b], b.page, b.x + 5.0, b.y + b.height + 12.0),
+                "{name}"
+            );
+        }
+    }
+}

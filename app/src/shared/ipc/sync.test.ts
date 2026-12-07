@@ -7,6 +7,7 @@ import fixtures from "./generated/fixtures.json";
 import { ARTIFACT_CANDIDATE_EVENT, type Artifact, type EventEnvelope, type IpcError, ipc, setBridge } from "./index";
 import { createMockBridge, mockBuildTiming } from "./mock-bridge";
 import {
+  holdsPoint,
   MAX_SYNC_RESULTS,
   type MockSyncTexOptions,
   mapSyncTexInput,
@@ -211,6 +212,26 @@ describe("the mock backend's SyncTeX (M5-03)", () => {
     const pages = await ipc.artifactPageBoxes(id, a.id);
     expect(pages).toHaveLength(2);
     expect(pages[0]).toEqual({ media: [0, 0, 595.276, 841.89], crop: [0, 0, 595.276, 841.89], rotate: 0 });
+  });
+
+  it("mirrors the backend's inverse round trip: a line whose boxes don't hold the point is dropped", async () => {
+    // As the real CLI answers `main.tex` line 9 on `multi-file`'s `Equation~\eqref` (M5-04).
+    g.__LATEX_EDITOR_MOCK_SYNCTEX__ = { recorded: true, editAnswer: [{ path: "main.tex", line: 9 }] };
+    const { id, a } = await built(geometryMain);
+    const at = (await recordedIndex()).recordings[0]?.queries[0]?.editAt ?? { page: 1, x: 0, y: 0 };
+    expect(await ipc.syncInverse(id, a.id, at.page, at.x, at.y)).toEqual([]);
+    // Its own line (MARKALPHA, 8) holds the point; another marker's line (MARKBETA, 12) doesn't.
+    g.__LATEX_EDITOR_MOCK_SYNCTEX__ = {
+      recorded: true,
+      editAnswer: [
+        { path: "main.tex", line: 12 },
+        { path: "main.tex", line: 8 },
+      ],
+    };
+    expect(await ipc.syncInverse(id, a.id, at.page, at.x, at.y)).toEqual([{ path: "main.tex", line: 8, column: null }]);
+    expect(holdsPoint([{ page: 1, x: 10, y: 100, width: 100, height: 10 }], 1, 9, 112)).toBe(true);
+    expect(holdsPoint([{ page: 1, x: 10, y: 100, width: 100, height: 10 }], 1, 7.9, 105)).toBe(false);
+    expect(holdsPoint([{ page: 1, x: 10, y: 100, width: 100, height: 10 }], 2, 50, 105)).toBe(false);
   });
 
   it("refuses a file that changed, was deleted or is not in the Build", async () => {
