@@ -4,6 +4,8 @@ import type { Args, Command, Result } from "./commands";
 import { IpcError, toAppError } from "./errors";
 import type { Artifact } from "./generated/Artifact";
 import type { ArtifactVerdict } from "./generated/ArtifactVerdict";
+import type { BuildDiagnostics } from "./generated/BuildDiagnostics";
+import type { BuildLogsInput } from "./generated/BuildLogsInput";
 import type { BuildRequest } from "./generated/BuildRequest";
 import type { BuildStatus } from "./generated/BuildStatus";
 import type { CreateProjectInput } from "./generated/CreateProjectInput";
@@ -12,6 +14,7 @@ import type { DraftDiscard } from "./generated/DraftDiscard";
 import type { DraftPut } from "./generated/DraftPut";
 import type { EventEnvelope } from "./generated/EventEnvelope";
 import type { FsChanged } from "./generated/FsChanged";
+import type { LogChunk } from "./generated/LogChunk";
 import type { LspStatus } from "./generated/LspStatus";
 import type { NewEntryKind } from "./generated/NewEntryKind";
 import type { ProjectSetTrust } from "./generated/ProjectSetTrust";
@@ -99,7 +102,20 @@ export const ipc = {
   /** The viewer's answer about a candidate: `valid` promotes it, `invalid` fails its Build. */
   artifactAck: (projectId: string, artifactId: string, verdict: ArtifactVerdict) =>
     call("artifact_ack", { input: { projectId, artifactId, verdict } }),
+  /**
+   * Streams a Build's log from `cursor` (the start when absent) into `onChunk`
+   * and follows it while the Build runs (M4-04). Calling it again resumes from
+   * the cursor given and supersedes the previous stream.
+   */
+  buildLogs: (input: BuildLogsInput, onChunk: (chunk: LogChunk) => void) =>
+    call("build_logs", { input, onChunk: bridge.channel<LogChunk>(onChunk) }),
 };
+
+/** Build diagnostics stream (contract `DIAGNOSTICS_EVENT`, M4-04). */
+export const DIAGNOSTICS_EVENT = "workspace://diagnostics";
+/** Build diagnostics of each Build that ends (not canceled ones). */
+export const onBuildDiagnostics = (handler: (env: EventEnvelope<BuildDiagnostics>) => void) =>
+  bridge.listen<BuildDiagnostics>(DIAGNOSTICS_EVENT, handler);
 
 /** Event name of the Project watcher stream (contract `FS_CHANGED_EVENT`). */
 export const FS_CHANGED_EVENT = "workspace://fs-changed";
@@ -148,6 +164,7 @@ export type { AppError } from "./generated/AppError";
 export type { Artifact } from "./generated/Artifact";
 export type { ArtifactStatus } from "./generated/ArtifactStatus";
 export type { ArtifactVerdict } from "./generated/ArtifactVerdict";
+export type { BuildDiagnostics } from "./generated/BuildDiagnostics";
 export type { BuildRequest } from "./generated/BuildRequest";
 export type { BuildRequestOutcome } from "./generated/BuildRequestOutcome";
 export type { BuildStateKind } from "./generated/BuildStateKind";
@@ -156,6 +173,7 @@ export type { BuildTrigger } from "./generated/BuildTrigger";
 export type { Capabilities } from "./generated/Capabilities";
 export type { CreateProjectInput } from "./generated/CreateProjectInput";
 export type { DeletePreview } from "./generated/DeletePreview";
+export type { Diagnostic as ContractDiagnostic } from "./generated/Diagnostic";
 export type { DocumentSnapshot } from "./generated/DocumentSnapshot";
 export type { Engine } from "./generated/Engine";
 export type { ErrorCode } from "./generated/ErrorCode";
@@ -165,6 +183,9 @@ export type { FileKind } from "./generated/FileKind";
 export type { FsChange } from "./generated/FsChange";
 export type { FsChanged } from "./generated/FsChanged";
 export type { LanguagePreference } from "./generated/LanguagePreference";
+export type { LocationAccuracy } from "./generated/LocationAccuracy";
+export type { LogChunk } from "./generated/LogChunk";
+export type { LogCursor } from "./generated/LogCursor";
 export type { LspConnection } from "./generated/LspConnection";
 export type { LspStateKind } from "./generated/LspStateKind";
 export type { LspStatus } from "./generated/LspStatus";

@@ -15,119 +15,10 @@ use application::ports::{
     PreparedSnapshot, ProcessRunner,
 };
 use domain::build::{Outcome, Phase};
-use std::collections::VecDeque;
 use std::path::Path;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
-/// Logs kept in memory: the current Build's and a few before it.
-pub const KEEP_LOGS: usize = 4;
-
-/// A chunk of output as the process wrote it; `offset` counts bytes per channel.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct LogChunk {
-    pub channel: OutputChannel,
-    pub offset: u64,
-    pub bytes: Vec<u8>,
-}
-
-#[derive(Default)]
-struct LogState {
-    chunks: Vec<LogChunk>,
-    stdout: u64,
-    stderr: u64,
-    truncated: bool,
-}
-
-/// One Build's output (bounded by the supervisor: 16 MiB stdout + 4 MiB stderr).
-#[derive(Default)]
-pub struct BuildLog {
-    state: Mutex<LogState>,
-}
-
-impl BuildLog {
-    fn lock(&self) -> std::sync::MutexGuard<'_, LogState> {
-        self.state.lock().unwrap_or_else(|p| p.into_inner())
-    }
-
-    pub fn chunks(&self) -> Vec<LogChunk> {
-        self.lock().chunks.clone()
-    }
-
-    /// The channel's bytes decoded leniently (invalid UTF-8 replaced).
-    pub fn text(&self, channel: OutputChannel) -> String {
-        let bytes: Vec<u8> = self
-            .lock()
-            .chunks
-            .iter()
-            .filter(|c| c.channel == channel)
-            .flat_map(|c| c.bytes.iter().copied())
-            .collect();
-        String::from_utf8_lossy(&bytes).into_owned()
-    }
-
-    /// A channel reached its limit and later output was dropped.
-    pub fn truncated(&self) -> bool {
-        self.lock().truncated
-    }
-}
-
-impl OutputSink for BuildLog {
-    fn chunk(&self, channel: OutputChannel, bytes: &[u8]) {
-        let mut s = self.lock();
-        let len = match channel {
-            OutputChannel::Stdout => &mut s.stdout,
-            OutputChannel::Stderr => &mut s.stderr,
-        };
-        let offset = *len;
-        *len += bytes.len() as u64;
-        s.chunks.push(LogChunk {
-            channel,
-            offset,
-            bytes: bytes.to_vec(),
-        });
-    }
-
-    fn truncated(&self, _channel: OutputChannel) {
-        self.lock().truncated = true;
-    }
-}
-
-/// The logs of the most recent Builds, by Build id.
-pub struct BuildLogs {
-    keep: usize,
-    logs: Mutex<VecDeque<(String, Arc<BuildLog>)>>,
-}
-
-impl Default for BuildLogs {
-    fn default() -> Self {
-        Self {
-            keep: KEEP_LOGS,
-            logs: Mutex::default(),
-        }
-    }
-}
-
-impl BuildLogs {
-    fn start(&self, build_id: &str) -> Arc<BuildLog> {
-        let log = Arc::new(BuildLog::default());
-        let mut logs = self.logs.lock().unwrap_or_else(|p| p.into_inner());
-        logs.retain(|(id, _)| id != build_id);
-        logs.push_back((build_id.to_owned(), log.clone()));
-        while logs.len() > self.keep.max(1) {
-            logs.pop_front();
-        }
-        log
-    }
-
-    pub fn get(&self, build_id: &str) -> Option<Arc<BuildLog>> {
-        self.logs
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .iter()
-            .find(|(id, _)| id == build_id)
-            .map(|(_, l)| l.clone())
-    }
-}
+pub use crate::buildlog::{BuildLog, BuildLogs, KEEP_LOGS, LogChunk};
 
 /// A regular file the user can execute (what the gate's detection found ready
 /// may have gone since).
@@ -203,6 +94,12 @@ impl LatexmkRunner {
         self
     }
 
+    /// Where Build logs go (shared with `build_logs`; persistent in the app, M4-04).
+    pub fn with_logs(mut self, logs: Arc<BuildLogs>) -> Self {
+        self.logs = logs;
+        self
+    }
+
     pub fn logs(&self) -> &Arc<BuildLogs> {
         &self.logs
     }
@@ -272,12 +169,14 @@ impl BuildRunner for LatexmkRunner {
                 plan.engine.as_str(),
                 versions.engine.as_deref().unwrap_or("?"),
             );
-            let log = self.logs.start(&job.build_id);
+            let log = self.logs.start_in(plan.project_id.as_str(), &job.build_id);
             progress(Phase::Running);
             let sink: Arc<dyn OutputSink> = log.clone();
+            let started = std::time::SystemTime::now();
             let result = self.process.run_streaming(spec, cancel, sink).await;
-            let o = match result {
-                Ok(o) => o,
+            let ran = result.is_ok();
+            let outcome = match result {
+                Ok(o) => classify(&o, &snapshot, texbin, &log, &progress),
                 Err(e) => {
                     eprintln!("build {}: latexmk could not start: {e}", job.build_id);
                     let code = if executable(&texbin.join("latexmk")) {
@@ -285,39 +184,70 @@ impl BuildRunner for LatexmkRunner {
                     } else {
                         "TOOL_MISSING"
                     };
-                    return Outcome::tool_failed(code, "latexmk");
+                    Outcome::tool_failed(code, "latexmk")
                 }
             };
-            if o.canceled {
-                return Outcome::Canceled;
-            }
-            if o.timed_out {
-                return Outcome::failed("TIMEOUT");
-            }
-            if o.success() {
-                progress(Phase::Validating);
-                return if pdf_written(&snapshot) {
-                    Outcome::Succeeded
-                } else {
-                    Outcome::failed("ARTIFACT_INVALID")
-                };
-            }
-            // A bibliography or index tool that failed is named, as missing
-            // or as failing to run; otherwise the document has errors (the
-            // log says which, M4-04).
-            let output = format!(
-                "{}\n{}",
-                log.text(OutputChannel::Stdout),
-                log.text(OutputChannel::Stderr)
+            // The log is complete: its diagnostics (M4-04; not for a canceled
+            // Build, whose output is partial) and the copy kept on disk.
+            let diagnose = ran && outcome != Outcome::Canceled;
+            // A failed run may have stopped before the engine rewrote its
+            // `.log` (left by an earlier Build): only one written by this run counts.
+            let written_since = (outcome != Outcome::Succeeded).then_some(started);
+            let (logs, project, build_id) = (
+                self.logs.clone(),
+                plan.project_id.as_str().to_owned(),
+                job.build_id.clone(),
             );
-            match latexmk::failed_helper(&output) {
-                Some(tool) if !executable(&texbin.join(tool)) => {
-                    Outcome::tool_failed("TOOL_MISSING", tool)
+            let ended = log.clone();
+            let ending = tokio::task::spawn_blocking(move || {
+                if diagnose {
+                    crate::buildlog::record_diagnostics(&snapshot, &ended, written_since);
                 }
-                Some(tool) => Outcome::tool_failed("TOOL_FAILED", tool),
-                None => Outcome::failed("TOOL_FAILED"),
+                logs.finish(&project, &build_id, &ended);
+            })
+            .await;
+            if let Err(e) = ending {
+                eprintln!("build {}: could not read the log: {e}", job.build_id);
+                log.finish();
             }
+            outcome
         })
+    }
+}
+
+/// How a latexmk run that started ended.
+fn classify(
+    o: &application::ports::ProcessOutcome,
+    snapshot: &PreparedSnapshot,
+    texbin: &Path,
+    log: &BuildLog,
+    progress: &BuildProgress,
+) -> Outcome {
+    if o.canceled {
+        return Outcome::Canceled;
+    }
+    if o.timed_out {
+        return Outcome::failed("TIMEOUT");
+    }
+    if o.success() {
+        progress(Phase::Validating);
+        return if pdf_written(snapshot) {
+            Outcome::Succeeded
+        } else {
+            Outcome::failed("ARTIFACT_INVALID")
+        };
+    }
+    // A bibliography or index tool that failed is named, as missing or as
+    // failing to run; otherwise the document has errors (its diagnostics, M4-04).
+    let output = format!(
+        "{}\n{}",
+        log.text(OutputChannel::Stdout),
+        log.text(OutputChannel::Stderr)
+    );
+    match latexmk::failed_helper(&output) {
+        Some(tool) if !executable(&texbin.join(tool)) => Outcome::tool_failed("TOOL_MISSING", tool),
+        Some(tool) => Outcome::tool_failed("TOOL_FAILED", tool),
+        None => Outcome::failed("TOOL_FAILED"),
     }
 }
 

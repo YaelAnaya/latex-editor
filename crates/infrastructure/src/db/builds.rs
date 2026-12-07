@@ -69,6 +69,28 @@ impl BuildRepository for SqliteBuilds {
             .map_err(db_err("record build manifest"))
         })
     }
+
+    fn set_log(&self, build_id: &str, log_key: &str, truncated: bool) -> Result<(), AppErrorKind> {
+        self.db.write(|c| {
+            c.execute(
+                "UPDATE build SET log_key = ?2, log_truncated = ?3 WHERE id = ?1",
+                rusqlite::params![build_id, log_key, i64::from(truncated)],
+            )
+            .map(|_| ())
+            .map_err(db_err("record build log"))
+        })
+    }
+
+    fn clear_log(&self, build_id: &str) -> Result<(), AppErrorKind> {
+        self.db.write(|c| {
+            c.execute(
+                "UPDATE build SET log_key = NULL, log_truncated = 0 WHERE id = ?1",
+                [build_id],
+            )
+            .map(|_| ())
+            .map_err(db_err("clear build log"))
+        })
+    }
 }
 
 /// Builds left preparing/running/validating by a crash or kill become `interrupted`.

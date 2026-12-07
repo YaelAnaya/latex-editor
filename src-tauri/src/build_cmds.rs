@@ -97,12 +97,20 @@ pub(crate) fn start(app: &AppHandle, id: &ProjectId, generation: u32) {
         repo: state.builds.clone(),
         clock: state.clock.clone(),
         ids: state.ids.clone(),
-        sink: Arc::new(EventSink {
-            app: app.clone(),
-            project_id: id.as_str().to_owned(),
-            generation,
-            available,
-        }),
+        sink: Arc::new(crate::build_log_cmds::Sinks(vec![
+            Arc::new(EventSink {
+                app: app.clone(),
+                project_id: id.as_str().to_owned(),
+                generation,
+                available,
+            }),
+            // M4-04: a Build that ends publishes its diagnostics.
+            Arc::new(crate::build_log_cmds::DiagnosticsSink::new(
+                app,
+                id.as_str(),
+                generation,
+            )),
+        ])),
         debounce_ms,
         runtime: tauri::async_runtime::handle().inner().clone(),
     });
@@ -204,6 +212,13 @@ pub(crate) fn trust_change_cancels(
     build_allowed: bool,
 ) -> bool {
     !build_allowed || change == contract::trust::TrustChange::DisableRestrictedShellEscape
+}
+
+/// The open Workspace's Build being executed, if any (M4-04: a log stream ends with it).
+pub(crate) fn active_build_id(state: &AppState) -> Option<String> {
+    slot(state)
+        .as_ref()
+        .and_then(|s| s.service.status().active.map(|a| a.build_id))
 }
 
 pub(crate) fn service_for(

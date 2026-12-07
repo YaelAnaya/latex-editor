@@ -1,6 +1,6 @@
 // Language server diagnostics (M3-05, FR-09 LSP part). Kept per file for every
 // file the server reports on (not only the shown one), separate from Build
-// diagnostics (M4-04): `source` is always "lsp" here.
+// diagnostics (M4-04, `buildDiagnostics.ts`): `source` is always "lsp" here.
 import { create } from "zustand";
 
 /** UTF-16, 0-based (BACKEND_SCHEMA §3). */
@@ -25,9 +25,14 @@ export interface Diagnostic {
   /**
    * Potentially outdated: the buffer changed after the text these were
    * computed for (or they were published for an older version), and the
-   * server hasn't refreshed them yet.
+   * server hasn't refreshed them yet. Build: the file differs from what was compiled.
    */
   stale: boolean;
+  /** Build diagnostics (M4-04): how far the location can be trusted. */
+  accuracy?: "exact" | "approximate";
+  buildId?: string;
+  /** A Build failure the log doesn't explain (a missing tool, a timeout…): shown localized. */
+  outcome?: { errorCode: string | null; failedTool: string | null };
 }
 
 export interface FileDiagnostics {
@@ -68,15 +73,46 @@ const RANK: Record<Severity, number> = { error: 0, warning: 1, info: 2, hint: 3 
 
 /** Every diagnostic, by path, then position, then severity. */
 export function sortedDiagnostics(files: Record<string, FileDiagnostics>): Diagnostic[] {
+  return sortDiagnostics(Object.values(files).flatMap((f) => f.items));
+}
+
+/**
+ * By path (unlocated ones first: they can't be found by looking at a file),
+ * then position, then severity; the sort is stable, so sources keep their order.
+ */
+export function sortDiagnostics(items: Diagnostic[]): Diagnostic[] {
   const pos = (d: Diagnostic) => d.location?.range.start ?? { line: -1, character: 0 };
-  return Object.values(files)
-    .sort((a, b) => a.path.localeCompare(b.path))
-    .flatMap((f) =>
-      [...f.items].sort(
-        (a, b) =>
-          pos(a).line - pos(b).line || pos(a).character - pos(b).character || RANK[a.severity] - RANK[b.severity],
-      ),
-    );
+  const path = (d: Diagnostic) => d.location?.path ?? "";
+  return [...items].sort(
+    (a, b) =>
+      path(a).localeCompare(path(b)) ||
+      pos(a).line - pos(b).line ||
+      pos(a).character - pos(b).character ||
+      RANK[a.severity] - RANK[b.severity],
+  );
+}
+
+/**
+ * Presentation-only dedupe (TRD §5): the same problem reported twice (same
+ * severity, place, column included, and text, e.g. by both sources) is shown
+ * once. The stored diagnostics of each source are never merged; apply it after
+ * the source filter, so hiding one source never hides the other's report.
+ */
+export function dedupeDiagnostics(items: Diagnostic[]): Diagnostic[] {
+  const seen = new Set<string>();
+  return items.filter((d) => {
+    const s = d.location?.range.start;
+    const key = [
+      d.severity,
+      d.location?.path ?? "",
+      s?.line ?? "",
+      s?.character ?? "",
+      d.message.trim().toLowerCase(),
+    ].join("\u0000");
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 }
 
 export interface Counts {

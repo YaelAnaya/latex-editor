@@ -1,37 +1,53 @@
 // The Problems tab of the bottom panel (M3-05; brief §2: counters, filters,
-// navigation, selectable text). LSP diagnostics only for now; Build
-// diagnostics (M4-04) join this list with their own source.
+// navigation, selectable text). Language server and Build diagnostics (M4-04)
+// share the list, each row labeled with its source; they live in separate
+// stores and a source filter shows either. Rows without a location are listed
+// but are not links: nothing is invented for them.
 import { CircleAlert, CircleX, Info, Lightbulb, TriangleAlert } from "lucide-react";
 import { useMemo, useRef } from "react";
 import { create } from "zustand";
+import { outcomeText } from "@/features/build/BuildControls";
 import { useT } from "@/shared/i18n/i18n";
 import type { MessageKey } from "@/shared/i18n/messages";
 import { cn } from "@/shared/lib/utils";
 import { Input } from "@/shared/ui/input";
+import { buildOffset, useBuildDiagnostics } from "./buildDiagnostics";
 import { currentOffset } from "./lspDiagnostics";
 import { revealPosition } from "./reveal";
-import { countBySeverity, type Diagnostic, type Severity, sortedDiagnostics, useDiagnostics } from "./store";
+import {
+  countBySeverity,
+  type Diagnostic,
+  dedupeDiagnostics,
+  type Severity,
+  sortDiagnostics,
+  useDiagnostics,
+} from "./store";
 
 type Shown = "error" | "warning" | "info";
+type Source = Diagnostic["source"];
 interface ProblemsUi {
   hidden: Set<Shown>;
+  hiddenSources: Set<Source>;
   query: string;
   selected: string | null;
   toggle(s: Shown): void;
+  toggleSource(s: Source): void;
   setQuery(q: string): void;
   select(id: string | null): void;
 }
+const flip = <T,>(set: Set<T>, v: T) => {
+  const next = new Set(set);
+  if (!next.delete(v)) next.add(v);
+  return next;
+};
 /** Filters survive switching bottom panel tabs. */
 export const useProblemsUi = create<ProblemsUi>((set) => ({
   hidden: new Set(),
+  hiddenSources: new Set(),
   query: "",
   selected: null,
-  toggle: (s) =>
-    set((st) => {
-      const hidden = new Set(st.hidden);
-      if (!hidden.delete(s)) hidden.add(s);
-      return { hidden };
-    }),
+  toggle: (s) => set((st) => ({ hidden: flip(st.hidden, s) })),
+  toggleSource: (s) => set((st) => ({ hiddenSources: flip(st.hiddenSources, s) })),
   setQuery: (query) => set({ query }),
   select: (selected) => set({ selected }),
 }));
@@ -56,6 +72,7 @@ const SEVERITY_KEY: Record<Severity, MessageKey> = {
   info: "problems.severity.info",
   hint: "problems.severity.hint",
 };
+const SOURCE_KEY: Record<Source, MessageKey> = { lsp: "problems.source.lsp", build: "problems.source.build" };
 
 const fill = (s: string, vars: Record<string, string | number>) =>
   Object.entries(vars).reduce((acc, [k, v]) => acc.replaceAll(`{${k}}`, String(v)), s);
@@ -66,14 +83,21 @@ const dirName = (p: string) => (p.includes("/") ? p.slice(0, p.lastIndexOf("/"))
 export function revealDiagnostic(d: Diagnostic): Promise<boolean> {
   const loc = d.location;
   if (!loc) return Promise.resolve(false);
-  return revealPosition(loc.path, (doc) => currentOffset(loc.path, doc, loc.range.start));
+  const offset = d.source === "build" ? buildOffset : currentOffset;
+  return revealPosition(loc.path, (doc) => offset(loc.path, doc, loc.range.start));
+}
+
+/** Both sources, sorted (not deduplicated: that happens after the source filter). */
+function useAllDiagnostics(): Diagnostic[] {
+  const files = useDiagnostics((s) => s.files);
+  const build = useBuildDiagnostics((s) => s.items);
+  return useMemo(() => sortDiagnostics([...Object.values(files).flatMap((f) => f.items), ...build]), [files, build]);
 }
 
 /** Total next to the tab's title, with an accessible description. */
 export function ProblemsCount() {
   const t = useT();
-  const files = useDiagnostics((s) => s.files);
-  const c = countBySeverity(Object.values(files).flatMap((f) => f.items));
+  const c = countBySeverity(dedupeDiagnostics(useAllDiagnostics()));
   const total = c.error + c.warning + c.info;
   if (total === 0) return null;
   return (
@@ -86,16 +110,20 @@ export function ProblemsCount() {
 
 export function ProblemsPanel() {
   const t = useT();
-  const files = useDiagnostics((s) => s.files);
-  const { hidden, query, selected, toggle, setQuery, select } = useProblemsUi();
+  const { hidden, hiddenSources, query, selected, toggle, toggleSource, setQuery, select } = useProblemsUi();
   const list = useRef<HTMLDivElement>(null);
-  const all = useMemo(() => sortedDiagnostics(files), [files]);
-  const counts = countBySeverity(all);
+  const all = useAllDiagnostics();
+  /** What a row shows: the localized text for a failure the log doesn't explain. */
+  const message = (d: Diagnostic) => (d.outcome ? outcomeText(t, d.outcome) : d.message);
+  // Source filter first, then the presentation dedupe: hiding one source never
+  // hides a problem the other one reports too.
+  const shown = dedupeDiagnostics(all.filter((d) => !hiddenSources.has(d.source)));
+  const counts = countBySeverity(shown);
   const q = query.trim().toLowerCase();
-  const visible = all.filter(
+  const visible = shown.filter(
     (d) =>
       !hidden.has(group(d.severity)) &&
-      (!q || d.message.toLowerCase().includes(q) || (d.location?.path.toLowerCase().includes(q) ?? false)),
+      (!q || message(d).toLowerCase().includes(q) || (d.location?.path.toLowerCase().includes(q) ?? false)),
   );
   const groups = new Map<string, Diagnostic[]>();
   for (const d of visible) {
@@ -103,7 +131,8 @@ export function ProblemsPanel() {
     groups.set(key, [...(groups.get(key) ?? []), d]);
   }
   const focusedId = visible.some((d) => d.id === selected) ? selected : (visible[0]?.id ?? null);
-  const anyStale = all.some((d) => d.stale);
+  const staleLsp = all.some((d) => d.stale && d.source === "lsp");
+  const staleBuild = all.some((d) => d.stale && d.source === "build");
 
   const focusRow = (id: string) => {
     select(id);
@@ -144,30 +173,52 @@ export function ProblemsPanel() {
     { key: "warning", label: "problems.filter.warnings", count: counts.warning },
     { key: "info", label: "problems.filter.info", count: counts.info },
   ];
+  const sources: { key: Source; label: MessageKey; count: number }[] = [
+    { key: "lsp", label: "problems.filter.lsp", count: all.filter((d) => d.source === "lsp").length },
+    { key: "build", label: "problems.filter.build", count: all.filter((d) => d.source === "build").length },
+  ];
+  const toggleClass = (off: boolean) =>
+    cn(
+      "inline-flex h-7 items-center gap-1 rounded-md border px-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring",
+      off ? "text-muted-foreground line-through" : "bg-muted",
+    );
 
   let index = -1;
   return (
     <div className="flex h-full min-h-0 flex-col text-sm">
-      <fieldset className="flex min-w-0 flex-wrap items-center gap-1 px-2 py-1">
-        <legend className="sr-only">{t("problems.filters")}</legend>
-        {filters.map((f) => {
-          const Icon = ICON[f.key];
-          return (
+      <div className="flex min-w-0 flex-wrap items-center gap-1 px-2 py-1">
+        <fieldset className="flex flex-wrap items-center gap-1">
+          <legend className="sr-only">{t("problems.filters")}</legend>
+          {filters.map((f) => {
+            const Icon = ICON[f.key];
+            return (
+              <button
+                key={f.key}
+                type="button"
+                aria-pressed={!hidden.has(f.key)}
+                onClick={() => toggle(f.key)}
+                className={toggleClass(hidden.has(f.key))}
+              >
+                <Icon className={cn("size-3.5", TONE[f.key])} aria-hidden />
+                {fill(t(f.label), { count: f.count })}
+              </button>
+            );
+          })}
+        </fieldset>
+        <fieldset className="flex flex-wrap items-center gap-1 sm:ml-2">
+          <legend className="sr-only">{t("problems.sourceFilters")}</legend>
+          {sources.map((s) => (
             <button
-              key={f.key}
+              key={s.key}
               type="button"
-              aria-pressed={!hidden.has(f.key)}
-              onClick={() => toggle(f.key)}
-              className={cn(
-                "inline-flex h-7 items-center gap-1 rounded-md border px-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                hidden.has(f.key) ? "text-muted-foreground line-through" : "bg-muted",
-              )}
+              aria-pressed={!hiddenSources.has(s.key)}
+              onClick={() => toggleSource(s.key)}
+              className={toggleClass(hiddenSources.has(s.key))}
             >
-              <Icon className={cn("size-3.5", TONE[f.key])} aria-hidden />
-              {fill(t(f.label), { count: f.count })}
+              {fill(t(s.label), { count: s.count })}
             </button>
-          );
-        })}
+          ))}
+        </fieldset>
         <Input
           type="search"
           value={query}
@@ -176,11 +227,13 @@ export function ProblemsPanel() {
           placeholder={t("problems.search")}
           className="ml-auto h-7 w-48 text-xs md:text-xs"
         />
-      </fieldset>
-      {anyStale && (
+      </div>
+      {(staleLsp || staleBuild) && (
         <p role="status" className="flex items-center gap-1.5 px-3 pb-1 text-xs text-muted-foreground">
           <CircleAlert className="size-3.5" aria-hidden />
-          {t("problems.staleNotice")}
+          {[staleLsp && t("problems.staleNotice"), staleBuild && t("problems.buildStaleNotice")]
+            .filter(Boolean)
+            .join(" ")}
         </p>
       )}
       {all.length === 0 ? (
@@ -204,9 +257,9 @@ export function ProblemsPanel() {
                   id={headerId}
                   role="presentation"
                   className="flex h-7 items-center gap-1.5 px-3 text-xs font-semibold"
-                  title={path}
+                  title={path || undefined}
                 >
-                  <span>{baseName(path)}</span>
+                  <span>{path ? baseName(path) : t("problems.noLocation")}</span>
                   {dirName(path) && <span className="font-normal text-muted-foreground">{dirName(path)}</span>}
                   <span className="font-normal text-muted-foreground tabular-nums">({items.length})</span>
                   {stale && (
@@ -220,11 +273,17 @@ export function ProblemsPanel() {
                   const i = index;
                   const Icon = ICON[d.severity];
                   const start = d.location?.range.start;
+                  const approximate = d.accuracy === "approximate";
                   const where = start
-                    ? fill(t("problems.location"), { line: start.line + 1, col: start.character + 1 })
+                    ? fill(t(approximate ? "problems.locationApproximate" : "problems.location"), {
+                        line: start.line + 1,
+                        col: start.character + 1,
+                      })
                     : "";
+                  const [first = "", ...context] = message(d).split("\n");
                   const stale = d.stale ? ` (${t("problems.stale")})` : "";
-                  const label = `${t(SEVERITY_KEY[d.severity])}: ${d.message}${stale}${where ? `, ${where}` : ""}`;
+                  const place = where || t("problems.noLocation");
+                  const label = `${t(SEVERITY_KEY[d.severity])}: ${first}${stale}, ${place}, ${t(SOURCE_KEY[d.source])}`;
                   return (
                     <div
                       key={d.id}
@@ -245,8 +304,25 @@ export function ProblemsPanel() {
                       )}
                     >
                       <Icon className={cn("mt-0.5 size-3.5 shrink-0", TONE[d.severity])} aria-hidden />
-                      <span className="min-w-0 flex-1 break-words">{d.message}</span>
-                      {where && <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{where}</span>}
+                      <span className="min-w-0 flex-1 break-words">
+                        {first}
+                        {context.length > 0 && (
+                          <span className="block font-mono text-xs whitespace-pre-wrap text-muted-foreground">
+                            {context.join("\n")}
+                          </span>
+                        )}
+                      </span>
+                      <span className="shrink-0 rounded border px-1 text-[11px] leading-4 text-muted-foreground">
+                        {t(SOURCE_KEY[d.source])}
+                      </span>
+                      {where && (
+                        <span
+                          className="shrink-0 text-xs text-muted-foreground tabular-nums"
+                          title={approximate ? t("problems.approximateHint") : undefined}
+                        >
+                          {where}
+                        </span>
+                      )}
                     </div>
                   );
                 })}

@@ -246,6 +246,20 @@ pub trait BuildRepository: Send + Sync {
         build_id: &str,
         manifest_key: Option<&str>,
     ) -> Result<(), AppErrorKind>;
+    /// `build.log_key` / `build.log_truncated`: where the Build's log was kept
+    /// (relative to the Project's cache directory) and whether it hit its cap (M4-04).
+    fn set_log(
+        &self,
+        _build_id: &str,
+        _log_key: &str,
+        _truncated: bool,
+    ) -> Result<(), AppErrorKind> {
+        Ok(())
+    }
+    /// The Build's kept log was pruned: `build.log_key` back to NULL (M4-04).
+    fn clear_log(&self, _build_id: &str) -> Result<(), AppErrorKind> {
+        Ok(())
+    }
 }
 
 /// What one Build compiles (decided when it is requested; never from IPC input).

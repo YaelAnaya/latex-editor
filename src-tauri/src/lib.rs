@@ -3,6 +3,7 @@
 
 mod artifact_cmds;
 mod build_cmds;
+mod build_log_cmds;
 mod dto;
 mod errors;
 mod files_cmds;
@@ -25,6 +26,7 @@ use contract::trust::{Capabilities, ProjectSetTrust};
 use domain::ids::ProjectId;
 use infrastructure::artifacts::Artifacts;
 use infrastructure::build::SnapshotExecutor;
+use infrastructure::buildlog::BuildLogs;
 use infrastructure::clock::SystemClock;
 use infrastructure::db::artifacts::SqliteArtifacts;
 use infrastructure::db::builds::SqliteBuilds;
@@ -84,6 +86,8 @@ pub(crate) struct AppState {
     pub(crate) builds: Arc<dyn BuildRepository>,
     /// Snapshot store + latexmk runner (M4-02/M4-03).
     pub(crate) build_executor: Arc<dyn BuildExecutor>,
+    /// Build logs (in memory, kept on disk) and their diagnostics (M4-04).
+    pub(crate) build_logs: Arc<BuildLogs>,
     /// The open Workspace's Build scheduler (M4-01).
     pub(crate) build: Mutex<Option<build_cmds::BuildSlot>>,
     /// The last toolchain detection and the TeX bin directory it probed.
@@ -311,7 +315,7 @@ pub fn run() {
             let snapshots = Arc::new(SnapshotStore::new(cache.clone(), operation_locks.clone()));
             let artifacts = Arc::new(
                 Artifacts::new(
-                    cache,
+                    cache.clone(),
                     Arc::new(SqliteArtifacts::new(db.clone())),
                     snapshots.clone(),
                     clock.clone(),
@@ -322,10 +326,14 @@ pub fn run() {
             let recent = startup_recovery(&db, clock.as_ref());
             let artifact_state = artifact_cmds::ArtifactState::new(artifacts.clone());
             artifact_state.start_recovery(recent);
+            // Build logs (M4-04) are kept in the same cache, beside the artifacts.
+            let build_logs = Arc::new(BuildLogs::persistent(cache.clone(), builds.clone()));
             let build_executor = Arc::new(
                 SnapshotExecutor::new(
                     snapshots,
-                    Arc::new(LatexmkRunner::new(Arc::new(Supervisor))),
+                    Arc::new(
+                        LatexmkRunner::new(Arc::new(Supervisor)).with_logs(build_logs.clone()),
+                    ),
                     builds.clone(),
                 )
                 .with_candidates(artifacts.clone()),
@@ -353,6 +361,7 @@ pub fn run() {
                 sources: Box::new(DiskFolders),
                 builds,
                 build_executor,
+                build_logs,
                 build: Mutex::new(None),
                 detected: Mutex::new(None),
                 detecting: tokio::sync::Mutex::new(()),
@@ -409,7 +418,8 @@ pub fn run() {
             artifact_cmds::artifact_status,
             artifact_cmds::artifact_get,
             artifact_cmds::artifact_read_pdf,
-            artifact_cmds::artifact_ack
+            artifact_cmds::artifact_ack,
+            build_log_cmds::build_logs
         ])
         // Closing the window or quitting first lets the frontend resolve unsaved
         // changes and flush Recovery Drafts and the session (APP_FLOW §7).

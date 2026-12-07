@@ -2,8 +2,10 @@ import { useEffect, useRef } from "react";
 import { Group, Panel, Separator, useDefaultLayout } from "react-resizable-panels";
 import { Navigate, useParams } from "react-router";
 import { LatexmkrcDialog, useBuildNotices } from "@/features/build/BuildControls";
+import { useBuildLogStream } from "@/features/build/buildLog";
 import { useAutoBuild, useBuildShortcut, useBuildStatus } from "@/features/build/buildStore";
 import { useLatexmkrcCheck } from "@/features/build/latexmkrc";
+import { useBuildDiagnosticsStream } from "@/features/diagnostics/buildDiagnostics";
 import { EditorPane } from "@/features/editor/EditorPane";
 import { useRecovery } from "@/features/editor/recoveryStore";
 import { useArtifactHarness } from "@/features/pdf/artifactStore";
@@ -127,6 +129,8 @@ function WorkspaceShell() {
   useBuildShortcut();
   useLatexmkrcCheck(projectId, mainDocument);
   useArtifactHarness(projectId, mainDocument);
+  useBuildLogStream(projectId);
+  useBuildDiagnosticsStream(projectId);
   // Tabs, panels and recovered changes come back once per opened Project.
   useEffect(() => {
     if (projectId) void beginSession(projectId);

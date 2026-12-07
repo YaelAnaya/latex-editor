@@ -19,6 +19,7 @@ use domain::ids::ProjectId;
 use domain::magic::Engine;
 use domain::trust::ShellEscape;
 use std::path::PathBuf;
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
@@ -341,6 +342,17 @@ async fn a_failing_helper_is_named_and_document_errors_are_not() {
         )
         .await;
     assert_eq!(out, Outcome::failed("TOOL_FAILED"));
+    // No engine log: the diagnostics come from the captured output (M4-04).
+    let d = w.runner.logs().get("b3").unwrap().diagnostics().unwrap();
+    assert_eq!(
+        d.iter()
+            .map(|d| (
+                d.message.as_str(),
+                d.location.as_ref().map(|l| (l.path.as_str(), l.line))
+            ))
+            .collect::<Vec<_>>(),
+        vec![("Undefined control sequence.", Some(("main.tex", 3)))]
+    );
     // Exit 0 without a PDF is not a result, even with the previous Build's
     // PDF still in the output directory: it is removed before latexmk runs.
     w.latexmk(DUMP);
@@ -530,6 +542,107 @@ fn logs_keep_raw_chunks_per_channel_and_only_the_recent_builds() {
     }
     assert!(logs.get("a").is_none(), "the oldest log is dropped");
     assert!(logs.get(&format!("n{}", KEEP_LOGS - 1)).is_some());
+}
+
+fn find_file(dir: &Path, name: &str) -> Option<PathBuf> {
+    for e in std::fs::read_dir(dir).ok()?.flatten() {
+        let p = e.path();
+        if p.is_dir() {
+            if let Some(f) = find_file(&p, name) {
+                return Some(f);
+            }
+        } else if p.file_name().is_some_and(|n| n == name) {
+            return Some(p);
+        }
+    }
+    None
+}
+
+/// Writes the recorded `build-error` engine log and fails like latexmk does.
+const ENGINE_LOG: &str = r#"#!/usr/bin/perl
+mkdir '_latex-editor-out';
+open(my $s, '<', '{fixture}') or die; local $/; my $log = <$s>; close $s;
+open(my $l, '>', '_latex-editor-out/main.log') or die; print $l $log; close $l;
+print "Latexmk: Errors, so I did not complete making targets\n";
+exit 12;
+"#;
+
+#[tokio::test]
+async fn diagnostics_come_from_the_engine_log_and_the_log_is_finished() {
+    let w = World::new();
+    std::fs::create_dir_all(w.project().join("chapters")).unwrap();
+    std::fs::write(w.project().join("main.tex"), "\\documentclass{article}").unwrap();
+    std::fs::write(w.project().join("chapters/broken.tex"), "x").unwrap();
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/fixtures/logs/file-line-error.log")
+        .canonicalize()
+        .unwrap();
+    w.latexmk(&ENGINE_LOG.replace("{fixture}", &fixture.to_string_lossy()));
+    let out = w
+        .build(
+            "b1",
+            w.plan("main.tex", Duration::from_secs(30)),
+            Cancel::default(),
+        )
+        .await;
+    assert_eq!(out, Outcome::failed("TOOL_FAILED"));
+    let log = w.runner.logs().get("b1").unwrap();
+    assert!(log.is_finished());
+    let d = log.diagnostics().unwrap();
+    assert_eq!(d.len(), 1, "{d:#?}");
+    assert_eq!(
+        d[0].location.as_ref().map(|l| (l.path.as_str(), l.line)),
+        Some(("chapters/broken.tex", 3))
+    );
+    // latexmk fails before the engine runs again: the `.log` left in the
+    // persistent output directory is the previous run's and is not used.
+    let engine_log = find_file(&w.path("cache"), "main.log").expect("the engine log");
+    std::fs::File::options()
+        .write(true)
+        .open(&engine_log)
+        .unwrap()
+        .set_modified(std::time::SystemTime::now() - Duration::from_secs(120))
+        .unwrap();
+    w.latexmk(
+        "#!/usr/bin/perl\nprint \"./main.tex:1: Only this run.\\nLatexmk: Errors, so I did not complete making targets\\n\"; exit 12;\n",
+    );
+    let out = w
+        .build(
+            "b1b",
+            w.plan("main.tex", Duration::from_secs(30)),
+            Cancel::default(),
+        )
+        .await;
+    assert_eq!(out, Outcome::failed("TOOL_FAILED"));
+    let d = w.runner.logs().get("b1b").unwrap().diagnostics().unwrap();
+    assert_eq!(
+        d.iter()
+            .map(|d| (d.message.as_str(), d.location.as_ref().map(|l| l.line)))
+            .collect::<Vec<_>>(),
+        vec![("Only this run.", Some(1))],
+        "not the stale chapters/broken.tex error"
+    );
+    // A canceled Build has no diagnostics (its output is partial) but its log ends.
+    w.latexmk(SETSID);
+    let cancel = Cancel::default();
+    let (out, pids) = tokio::join!(
+        w.build(
+            "b2",
+            w.plan("main.tex", Duration::from_secs(120)),
+            cancel.clone()
+        ),
+        async {
+            let p = pids(&w).await;
+            cancel.cancel();
+            p
+        }
+    );
+    if !gone(&pids).await {
+        kill_leftovers(&pids);
+    }
+    assert_eq!(out, Outcome::Canceled);
+    let log = w.runner.logs().get("b2").unwrap();
+    assert!(log.is_finished() && log.diagnostics().is_none());
 }
 
 #[test]
