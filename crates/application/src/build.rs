@@ -91,14 +91,16 @@ pub enum Effect {
     Start(BuildJob),
     /// Signal the executor of this Build to stop.
     Cancel { build_id: String },
-    /// Persist a durable status; terminal ones also set `finished_at`.
+    /// Persist a durable status; terminal ones also set `finished_at`. Never
+    /// `succeeded`: only the viewer's ack writes it (M4-05).
     Record {
         build_id: String,
         status: Status,
         error_code: Option<String>,
     },
-    /// A Build ended normally in an open Workspace: its result may be published
-    /// (Artifact candidate, M4-05). Never emitted for canceled Builds or after close.
+    /// A Build ended normally in an open Workspace: a succeeded one has an
+    /// Artifact candidate to announce (M4-05). Never emitted for canceled
+    /// Builds or after close.
     Completed { build_id: String, outcome: Outcome },
     /// The next deadline changed: re-arm the timer.
     Wake { at: Millis },
@@ -270,11 +272,18 @@ impl Scheduler {
             Outcome::Failed { error_code, tool } => (Some(error_code.clone()), tool.clone()),
             _ => (None, None),
         };
-        let mut fx = vec![Effect::Record {
-            build_id: a.build_id.clone(),
-            status,
-            error_code: error_code.clone(),
-        }];
+        // A run that succeeded has published an Artifact candidate: its row
+        // stays `validating` until the viewer's ack promotes it to `succeeded`
+        // (or fails it), in the same transaction as the Last Good Artifact
+        // (M4-05). Every other end is recorded now.
+        let mut fx = Vec::new();
+        if status != Status::Succeeded {
+            fx.push(Effect::Record {
+                build_id: a.build_id.clone(),
+                status,
+                error_code: error_code.clone(),
+            });
+        }
         if self.closed {
             return fx;
         }
@@ -299,6 +308,20 @@ impl Scheduler {
         }
         fx.push(Effect::Changed);
         fx
+    }
+
+    /// The viewer rejected the candidate of a Build that already ended (M4-05):
+    /// if it is the last one shown, it now reads as failed with `ARTIFACT_INVALID`.
+    pub fn artifact_rejected(&mut self, build_id: &str) -> Vec<Effect> {
+        match self.last.as_mut().filter(|l| l.build_id == build_id) {
+            Some(l) if !self.closed => {
+                l.status = Status::Failed;
+                l.error_code = Some("ARTIFACT_INVALID".into());
+                l.failed_tool = None;
+                vec![Effect::Changed]
+            }
+            _ => Vec::new(),
+        }
     }
 
     /// Cancels the active Build and discards the pending request. With

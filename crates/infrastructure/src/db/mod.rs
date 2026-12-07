@@ -2,6 +2,7 @@
 //! `foreign_keys=ON` on every connection, `busy_timeout=5000`, a single serialized
 //! writer and a small pool of read connections.
 
+pub mod artifacts;
 pub mod builds;
 pub mod drafts;
 pub mod migrations;

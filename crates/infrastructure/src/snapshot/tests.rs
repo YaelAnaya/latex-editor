@@ -912,5 +912,6 @@ fn discarding_a_manifest_keeps_an_artifact() {
         "manifest-only directory removed"
     );
     assert!(artifacts.join("b2/main.pdf").exists());
-    assert!(!artifacts.join("b2/manifest.json").exists());
+    // M4-05: an Artifact keeps its manifest (Stale and SyncTeX need it).
+    assert!(artifacts.join("b2/manifest.json").exists());
 }

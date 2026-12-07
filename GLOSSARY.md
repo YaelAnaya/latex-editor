@@ -46,6 +46,10 @@ _Avoid_: file list, index
 The PDF + SyncTeX pair produced by a successful Build; immutable.
 _Avoid_: output, result, PDF (when referring to the pair)
 
+**Candidate**:
+The Artifact of a successful Build before the viewer has opened it. It becomes the Last Good Artifact only when the viewer confirms it opened; a newer candidate of the same Main Document, a cancel or closing the Workspace discards it.
+_Avoid_: new PDF, pending PDF
+
 **Last Good Artifact**:
 The most recent Artifact of a Main Document that the viewer managed to open successfully; it is what is shown when a later Build fails. There is one per Main Document. UI: "Last successful build".
 _Avoid_: last PDF, valid PDF

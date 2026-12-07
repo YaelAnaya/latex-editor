@@ -20,6 +20,7 @@ import type { SessionState } from "./generated/SessionState";
 import type { Settings } from "./generated/Settings";
 import type { ToolchainReport } from "./generated/ToolchainReport";
 import type { WorkspaceState } from "./generated/WorkspaceState";
+import { createMockArtifacts } from "./mock-artifacts";
 import { isSettings } from "./validate";
 
 export type Handlers = { [C in Command]: (args: Args<C>) => Result<C> | Promise<Result<C>> };
@@ -41,6 +42,14 @@ let mockEmit: (event: string, env: EventEnvelope<unknown>) => void = () => {};
 let bridgeEpoch = 0;
 
 const BUILD_STATE = "workspace://build-state";
+
+/**
+ * True while `globalThis.__LATEX_EDITOR_MOCK_HOLD_BUILD__` is set: mock Builds
+ * stay `running` until it is cleared (or they are canceled), so an e2e test
+ * can act during a Build without racing its timing. Mock only.
+ */
+const mockHoldsBuilds = () =>
+  (globalThis as { __LATEX_EDITOR_MOCK_HOLD_BUILD__?: boolean }).__LATEX_EDITOR_MOCK_HOLD_BUILD__ === true;
 
 /** How long each phase of a mock Build lasts (ms); tests shorten them. */
 export const mockBuildTiming = { preparing: 150, running: 1200, validating: 150, canceling: 100 };
@@ -206,6 +215,15 @@ export function defaultHandlers(): Handlers {
   // M4-01: a Build scheduler like the backend's (one active Build, one pending request,
   // debounced automatic requests), emitting `workspace://build-state` per Workspace generation.
   let generation = 0;
+  // M4-05: Artifact candidates and Last Good Artifacts (see mock-artifacts.ts).
+  const artifacts = createMockArtifacts({
+    open: () => open,
+    generation: () => generation,
+    emit: (event, env) => mockEmit(event, env),
+    text: (path) => contents.get(path),
+    mainDocument: (id) => projects.get(id)?.main ?? null,
+    rejected: (buildId) => build.rejected(buildId),
+  });
   type Plan = { trigger: BuildTrigger; main: string; engine: Engine };
   const build = (() => {
     let status: BuildStatus = { state: "idle", active: null, pending: null, last: null, available: true };
@@ -247,6 +265,7 @@ export function defaultHandlers(): Handlers {
         status.state = idleState();
         emit();
       }
+      if (result === "succeeded") artifacts.published(a.buildId, a.mainDocument);
     };
     const phase = (id: string, state: "running" | "validating") => {
       if (status.active?.buildId !== id || status.state === "canceling") return;
@@ -264,10 +283,18 @@ export function defaultHandlers(): Handlers {
       emit();
       const t = mockBuildTiming;
       later(t.preparing, () => phase(buildId, "running"));
-      later(t.preparing + t.running, () => phase(buildId, "validating"));
-      later(t.preparing + t.running + t.validating, () => {
-        if (status.state !== "canceling") finish(buildId, "succeeded");
-      });
+      // An e2e test may hold the mock Build in `running` (see `mockHoldsBuilds`).
+      const leaveRunning = () => {
+        if (mockHoldsBuilds() && status.active?.buildId === buildId && status.state === "running") {
+          later(25, leaveRunning);
+          return;
+        }
+        phase(buildId, "validating");
+        later(t.validating, () => {
+          if (status.state !== "canceling") finish(buildId, "succeeded");
+        });
+      };
+      later(t.preparing + t.running, leaveRunning);
     };
     return {
       status: () => structuredClone({ ...status, pending: pending?.trigger ?? null }),
@@ -309,6 +336,15 @@ export function defaultHandlers(): Handlers {
         }
         return structuredClone({ ...status, pending: null });
       },
+      /** The viewer rejected this Build's candidate (M4-05): it reads as failed. */
+      rejected(buildId: string) {
+        if (status.last?.buildId !== buildId) return;
+        status = {
+          ...status,
+          last: { ...status.last, status: "failed", errorCode: "ARTIFACT_INVALID", failedTool: null },
+        };
+        emit();
+      },
       /** Auto build turned off: a waiting automatic request is dropped. */
       dropPendingAuto() {
         if (pending?.trigger !== "auto") return;
@@ -329,6 +365,7 @@ export function defaultHandlers(): Handlers {
     };
   })();
   const activate = (id: string) => {
+    if (open) artifacts.closed(open);
     build.reset();
     generation += 1;
     open = id;
@@ -409,6 +446,7 @@ export function defaultHandlers(): Handlers {
     };
   };
   return {
+    ...artifacts.handlers,
     build_request: requestBuild,
     build_cancel: ({ input }) => {
       needOpen(input.projectId);
@@ -674,6 +712,7 @@ export function defaultHandlers(): Handlers {
     },
     project_close: ({ projectId }) => {
       if (open === projectId) {
+        artifacts.closed(projectId);
         open = null;
         build.reset();
       }

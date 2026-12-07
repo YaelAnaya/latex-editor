@@ -2,6 +2,7 @@
 //! framework types. Every type derives `TS`; `cargo test -p contract` writes the
 //! TypeScript to `app/src/shared/ipc/generated/` and CI fails on drift.
 
+pub mod artifact;
 pub mod build;
 pub mod documents;
 pub mod error;
@@ -57,6 +58,10 @@ pub const COMMANDS: &[&str] = &[
     "build_request",
     "build_cancel",
     "build_status",
+    "artifact_status",
+    "artifact_get",
+    "artifact_read_pdf",
+    "artifact_ack",
 ];
 
 #[cfg(test)]

@@ -21,6 +21,20 @@ const POLL: Duration = Duration::from_millis(25);
 /// Build never outlives its process (and its timeout or cancel) that way.
 const DRAIN_GRACE: Duration = Duration::from_millis(1500);
 
+/// Whether a process with this pid exists (the cache sweep leaves another
+/// live instance's temporaries alone). Without a way to tell, assume it does.
+pub fn process_alive(pid: i32) -> bool {
+    #[cfg(unix)]
+    {
+        pid > 0 && tree::alive(pid)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = pid;
+        true
+    }
+}
+
 #[derive(Debug, Default, Clone, Copy)]
 pub struct Supervisor;
 

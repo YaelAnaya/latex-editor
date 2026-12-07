@@ -14,6 +14,74 @@
     "name": "LaTeX Editor",
     "version": "0.1.0"
   },
+  "artifact": {
+    "ack": {
+      "artifactId": "a2",
+      "projectId": "4b0c4c1e-8f4e-4d38-9d43-1f7a1a2b3c4d",
+      "verdict": "invalid"
+    },
+    "candidateEvent": {
+      "emittedAt": "2026-12-06T10:00:00Z",
+      "payload": {
+        "buildId": "8d1f2c3e-1b2a-4c5d-8e9f-0a1b2c3d4e5f",
+        "builtAt": "2026-12-06T10:00:00Z",
+        "byteLength": 48377,
+        "hasSyncTex": false,
+        "id": "a2",
+        "mainDocument": "tesis.tex",
+        "stale": false,
+        "viewerValidated": false
+      },
+      "projectId": "4b0c4c1e-8f4e-4d38-9d43-1f7a1a2b3c4d",
+      "sequence": 0,
+      "workspaceGeneration": 2
+    },
+    "events": {
+      "candidate": "workspace://artifact-candidate",
+      "ready": "workspace://artifact-ready"
+    },
+    "getInput": {
+      "artifactId": "a2",
+      "projectId": "4b0c4c1e-8f4e-4d38-9d43-1f7a1a2b3c4d"
+    },
+    "readInput": {
+      "artifactId": "a2",
+      "begin": 0,
+      "end": 65536,
+      "projectId": "4b0c4c1e-8f4e-4d38-9d43-1f7a1a2b3c4d"
+    },
+    "status": {
+      "candidate": {
+        "buildId": "8d1f2c3e-1b2a-4c5d-8e9f-0a1b2c3d4e5f",
+        "builtAt": "2026-12-06T10:00:00Z",
+        "byteLength": 48377,
+        "hasSyncTex": false,
+        "id": "a2",
+        "mainDocument": "tesis.tex",
+        "stale": false,
+        "viewerValidated": false
+      },
+      "lastGood": {
+        "buildId": "11111111-1b2a-4c5d-8e9f-0a1b2c3d4e5f",
+        "builtAt": "2026-12-06T09:58:00Z",
+        "byteLength": 48213,
+        "hasSyncTex": true,
+        "id": "a1",
+        "mainDocument": "tesis.tex",
+        "stale": true,
+        "viewerValidated": true
+      },
+      "mainDocument": "tesis.tex"
+    },
+    "statusEmpty": {
+      "candidate": null,
+      "lastGood": null,
+      "mainDocument": null
+    },
+    "statusInput": {
+      "projectId": "4b0c4c1e-8f4e-4d38-9d43-1f7a1a2b3c4d"
+    }
+  },
   "buildCancelInput": {
     "projectId": "4b0c4c1e-8f4e-4d38-9d43-1f7a1a2b3c4d"
   },
@@ -131,7 +199,11 @@
     "project_update_settings",
     "build_request",
     "build_cancel",
-    "build_status"
+    "build_status",
+    "artifact_status",
+    "artifact_get",
+    "artifact_read_pdf",
+    "artifact_ack"
   ],
   "createProjectInput": {
     "bibliography": true,

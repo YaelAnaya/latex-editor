@@ -2,6 +2,10 @@
 //! parse the same JSON with the frontend validators. Written next to the generated types.
 
 use crate::COMMANDS;
+use crate::artifact::{
+    ARTIFACT_CANDIDATE_EVENT, ARTIFACT_READY_EVENT, Artifact, ArtifactAck, ArtifactGetInput,
+    ArtifactReadInput, ArtifactStatus, ArtifactStatusInput, ArtifactVerdict,
+};
 use crate::build::{
     ActiveBuild, BuildCancelInput, BuildDisposition, BuildRequest, BuildRequestOutcome,
     BuildResult, BuildResultStatus, BuildStateKind, BuildStatus, BuildTrigger, Engine,
@@ -103,6 +107,34 @@ fn round_trips_and_writes_fixtures() {
         "negative numbers are rejected"
     );
 
+    let last_good = Artifact {
+        id: "a1".into(),
+        build_id: "11111111-1b2a-4c5d-8e9f-0a1b2c3d4e5f".into(),
+        main_document: "tesis.tex".into(),
+        byte_length: 48_213,
+        has_sync_tex: true,
+        viewer_validated: true,
+        stale: true,
+        built_at: "2026-12-06T09:58:00Z".into(),
+    };
+    let candidate = Artifact {
+        id: "a2".into(),
+        build_id: "8d1f2c3e-1b2a-4c5d-8e9f-0a1b2c3d4e5f".into(),
+        byte_length: 48_377,
+        has_sync_tex: false,
+        viewer_validated: false,
+        stale: false,
+        built_at: "2026-12-06T10:00:00Z".into(),
+        ..last_good.clone()
+    };
+    assert!(
+        serde_json::from_str::<ArtifactAck>(
+            r#"{"projectId": "p", "artifactId": "a", "verdict": "promote"}"#
+        )
+        .is_err(),
+        "the verdict is valid or invalid"
+    );
+
     // Round trips: what Rust writes, Rust reads back unchanged.
     let json = serde_json::to_value(&error).unwrap();
     assert_eq!(
@@ -143,6 +175,23 @@ fn round_trips_and_writes_fixtures() {
             ],
         },
         "capabilities": Capabilities { build: true, git: true, shell_escape: Some(ShellEscapeMode::Restricted), texlab_path: true },
+        // M4-05: Artifact candidate, Last Good Artifact and the PDF commands.
+        "artifact": {
+            "events": { "candidate": ARTIFACT_CANDIDATE_EVENT, "ready": ARTIFACT_READY_EVENT },
+            "candidateEvent": EventEnvelope {
+                project_id: Some("4b0c4c1e-8f4e-4d38-9d43-1f7a1a2b3c4d".into()),
+                workspace_generation: 2,
+                sequence: 0,
+                emitted_at: "2026-12-06T10:00:00Z".into(),
+                payload: candidate.clone(),
+            },
+            "status": ArtifactStatus { main_document: Some("tesis.tex".into()), last_good: Some(last_good), candidate: Some(candidate) },
+            "statusEmpty": ArtifactStatus { main_document: None, last_good: None, candidate: None },
+            "statusInput": ArtifactStatusInput { project_id: "4b0c4c1e-8f4e-4d38-9d43-1f7a1a2b3c4d".into(), main_document: None },
+            "getInput": ArtifactGetInput { project_id: "4b0c4c1e-8f4e-4d38-9d43-1f7a1a2b3c4d".into(), artifact_id: "a2".into() },
+            "readInput": ArtifactReadInput { project_id: "4b0c4c1e-8f4e-4d38-9d43-1f7a1a2b3c4d".into(), artifact_id: "a2".into(), begin: 0, end: 65536 },
+            "ack": ArtifactAck { project_id: "4b0c4c1e-8f4e-4d38-9d43-1f7a1a2b3c4d".into(), artifact_id: "a2".into(), verdict: ArtifactVerdict::Invalid },
+        },
         "workspaceState": WorkspaceState {
             project: ProjectSummary { id: "4b0c4c1e-8f4e-4d38-9d43-1f7a1a2b3c4d".into(), display_name: "Tésis".into(), root_path: "/Users/me/Tésis".into(), last_opened_at: "2026-12-05T10:00:00Z".into(), trusted: false, missing: false, recovery_drafts: 2 },
             main_document: None,
@@ -361,6 +410,29 @@ fn command_inputs_have_no_process_fields() {
             auto_save: Some(true),
             debounce_ms: Some(800),
             timeout_seconds: Some(120),
+        })
+        .unwrap(),
+        serde_json::to_value(ArtifactStatusInput {
+            project_id: "p".into(),
+            main_document: Some("main.tex".into()),
+        })
+        .unwrap(),
+        serde_json::to_value(ArtifactGetInput {
+            project_id: "p".into(),
+            artifact_id: "a".into(),
+        })
+        .unwrap(),
+        serde_json::to_value(ArtifactReadInput {
+            project_id: "p".into(),
+            artifact_id: "a".into(),
+            begin: 0,
+            end: 1,
+        })
+        .unwrap(),
+        serde_json::to_value(ArtifactAck {
+            project_id: "p".into(),
+            artifact_id: "a".into(),
+            verdict: ArtifactVerdict::Valid,
         })
         .unwrap(),
         serde_json::to_value(SessionState {

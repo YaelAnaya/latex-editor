@@ -1,6 +1,7 @@
 //! Composition root: builds adapters, registers IPC commands. No business
 //! logic lives here (TRD §1: IPC composes adapters).
 
+mod artifact_cmds;
 mod build_cmds;
 mod dto;
 mod errors;
@@ -22,9 +23,10 @@ use contract::system::{AppInfo, CspViolation};
 use contract::toolchain::{TexbinSource, ToolchainReport, ToolchainSetPath};
 use contract::trust::{Capabilities, ProjectSetTrust};
 use domain::ids::ProjectId;
+use infrastructure::artifacts::Artifacts;
 use infrastructure::build::SnapshotExecutor;
-use infrastructure::cache::{CacheManager, SweepPolicy};
 use infrastructure::clock::SystemClock;
+use infrastructure::db::artifacts::SqliteArtifacts;
 use infrastructure::db::builds::SqliteBuilds;
 use infrastructure::db::drafts::SqliteDrafts;
 use infrastructure::db::project_settings::{SqliteMainDocument, SqliteProjectSettings};
@@ -40,7 +42,6 @@ use infrastructure::process::Supervisor;
 use infrastructure::snapshot::{OperationLocks, SnapshotStore};
 use infrastructure::version::CrateVersion;
 use std::any::Any;
-use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, AtomicU32};
 use std::sync::{Arc, Mutex};
 use tauri::{Manager, RunEvent, State, WindowEvent};
@@ -92,6 +93,8 @@ pub(crate) struct AppState {
     /// Closed Build schedulers whose canceled Build may still be stopping
     /// (another Project opened, Locate): waited for on close and on exit.
     pub(crate) stopping: Mutex<Vec<infrastructure::build::BuildService>>,
+    /// Artifact candidates, Last Good Artifacts and the PDF commands (M4-05).
+    pub(crate) artifact: artifact_cmds::ArtifactState,
 }
 
 #[tauri::command]
@@ -258,24 +261,23 @@ fn log_csp_violation(violation: CspViolation) {
     );
 }
 
-/// BACKEND_SCHEMA §6 startup: Builds left running become interrupted, and each
-/// Project's cache is swept, keeping its Last Good Artifacts. Never rebuilds.
-fn startup_recovery(db: &Arc<Database>, clock: &dyn Clock, cache: &CacheManager) {
+/// BACKEND_SCHEMA §6 startup: Builds left preparing, running or validating
+/// become interrupted (here, before any new Build). Then, in the background
+/// (`ArtifactState::start_recovery`), candidates never validated are dropped,
+/// each Last Good Artifact is re-validated and each Project's cache is swept;
+/// the PDF commands wait for it. Never rebuilds.
+fn startup_recovery(db: &Arc<Database>, clock: &dyn Clock) -> Vec<ProjectId> {
     match builds::mark_interrupted(db, &clock.now_utc()) {
         Ok(0) => {}
         Ok(n) => eprintln!("startup: {n} interrupted build(s)"),
         Err(e) => eprintln!("startup: could not mark interrupted builds: {e}"),
     }
-    let projects = SqliteProjects::new(db.clone());
-    for p in projects.list_recent(10_000).unwrap_or_default() {
-        let protected: HashSet<String> = builds::last_good_build_ids(db, p.id.as_str())
-            .unwrap_or_default()
-            .into_iter()
-            .collect();
-        if let Err(e) = cache.sweep(&p.id, SweepPolicy::default(), &protected) {
-            eprintln!("startup: cache sweep failed for a project: {e}");
-        }
-    }
+    SqliteProjects::new(db.clone())
+        .list_recent(10_000)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|p| p.id)
+        .collect()
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -302,16 +304,32 @@ pub fn run() {
             if let Err(e) = settings.import_legacy_json(&data.join("settings.json")) {
                 eprintln!("settings import skipped: {e}");
             }
-            startup_recovery(&db, clock.as_ref(), &CacheManager::new(cache.clone()));
             let builds: Arc<dyn BuildRepository> = Arc::new(SqliteBuilds::new(db.clone()));
             // One workspace operation lock per Project, shared by everything
             // that prepares snapshots (TRD §2); never held while compiling.
             let operation_locks = Arc::new(OperationLocks::default());
-            let build_executor = Arc::new(SnapshotExecutor::new(
-                Arc::new(SnapshotStore::new(cache, operation_locks)),
-                Arc::new(LatexmkRunner::new(Arc::new(Supervisor))),
-                builds.clone(),
-            ));
+            let snapshots = Arc::new(SnapshotStore::new(cache.clone(), operation_locks.clone()));
+            let artifacts = Arc::new(
+                Artifacts::new(
+                    cache,
+                    Arc::new(SqliteArtifacts::new(db.clone())),
+                    snapshots.clone(),
+                    clock.clone(),
+                    Arc::new(UuidV4),
+                )
+                .with_locks(operation_locks),
+            );
+            let recent = startup_recovery(&db, clock.as_ref());
+            let artifact_state = artifact_cmds::ArtifactState::new(artifacts.clone());
+            artifact_state.start_recovery(recent);
+            let build_executor = Arc::new(
+                SnapshotExecutor::new(
+                    snapshots,
+                    Arc::new(LatexmkRunner::new(Arc::new(Supervisor))),
+                    builds.clone(),
+                )
+                .with_candidates(artifacts.clone()),
+            );
             app.manage(AppState {
                 settings: Box::new(settings),
                 projects: Box::new(SqliteProjects::new(db.clone())),
@@ -339,6 +357,7 @@ pub fn run() {
                 detected: Mutex::new(None),
                 detecting: tokio::sync::Mutex::new(()),
                 stopping: Mutex::new(Vec::new()),
+                artifact: artifact_state,
             });
             // An unbundled binary started from a terminal opens behind other windows otherwise (M0-01).
             if let Some(w) = app.get_webview_window("main") {
@@ -386,7 +405,11 @@ pub fn run() {
             build_cmds::project_update_settings,
             build_cmds::build_request,
             build_cmds::build_cancel,
-            build_cmds::build_status
+            build_cmds::build_status,
+            artifact_cmds::artifact_status,
+            artifact_cmds::artifact_get,
+            artifact_cmds::artifact_read_pdf,
+            artifact_cmds::artifact_ack
         ])
         // Closing the window or quitting first lets the frontend resolve unsaved
         // changes and flush Recovery Drafts and the session (APP_FLOW §7).

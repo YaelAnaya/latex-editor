@@ -22,6 +22,7 @@
 use crate::cache::CacheManager;
 use crate::project_fs::{FsError, ProjectFs};
 use crate::watcher::is_temp_name;
+use application::artifact::ProjectScanner;
 use application::error::AppErrorKind;
 use application::ports::{
     BuildJob, BuildManifest, Cancel, MANIFEST_SCHEMA_VERSION, ManifestEntry, PreparedSnapshot,
@@ -409,6 +410,10 @@ pub struct SnapshotStore {
     cache_root: PathBuf,
     locks: Arc<OperationLocks>,
     limits: Limits,
+    /// The last Stale scan per Project (M4-05): size + mtime vouch for a hash.
+    /// Each entry keeps the time its scan started: a hash is reused only for a
+    /// file whose mtime is older than that by more than a coarse mtime tick.
+    scans: Mutex<HashMap<String, (Vec<Scanned>, u64)>>,
     /// Called right before each file is copied (tests: mutate or cancel mid-copy).
     #[cfg(test)]
     pub(crate) before_copy: Mutex<Option<Hook>>,
@@ -421,6 +426,7 @@ impl SnapshotStore {
             cache_root,
             locks,
             limits: Limits::default(),
+            scans: Mutex::default(),
             #[cfg(test)]
             before_copy: Mutex::new(None),
         }
@@ -495,6 +501,15 @@ impl SnapshotStore {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
             Err(e) => return Err(io("open artifact directory")(e)),
         };
+        // An Artifact lives here (PDF, SyncTeX): its manifest is part of it.
+        let others = dir
+            .entries()
+            .map_err(io("list artifact directory"))?
+            .flatten()
+            .any(|e| e.file_name() != MANIFEST_FILE);
+        if others {
+            return Ok(());
+        }
         match dir.remove_file(MANIFEST_FILE) {
             Ok(()) => {}
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
@@ -1277,6 +1292,60 @@ impl Snapshotter for SnapshotStore {
         if let Err(e) = self.discard_manifest(project, build_id) {
             eprintln!("build: could not discard a manifest ({})", e.error_code());
         }
+    }
+}
+
+/// What a Build would compile now (M4-05 Stale): the same scan and
+/// exclusions as the snapshot, without copying anything or taking the
+/// workspace operation lock. A file whose size and mtime match the previous
+/// scan, and whose mtime is older than that scan's start by more than a
+/// coarse mtime tick, keeps its hash (as the snapshot's verify pass does).
+impl ProjectScanner for SnapshotStore {
+    fn entries(
+        &self,
+        project: &ProjectId,
+        root: &Path,
+    ) -> Result<Vec<ManifestEntry>, AppErrorKind> {
+        let fail = |e: SnapshotError| AppErrorKind::Io {
+            operation: "scan project",
+            message: e.to_string(),
+        };
+        let fs = ProjectFs::open(root).map_err(|e| fail(fs_err(e)))?;
+        let exclude = self.cache_inside(fs.root_path()).map_err(fail)?;
+        let (previous, previous_start) = self
+            .scans
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .remove(project.as_str())
+            .unwrap_or_default();
+        let started = now_ns();
+        let known: HashMap<&str, &Scanned> =
+            previous.iter().map(|s| (s.path.as_str(), s)).collect();
+        let mut skipped = 0;
+        let scanned = self
+            .scan(
+                fs.root_dir(),
+                exclude.as_deref(),
+                &Cancel::default(),
+                Some((&known, previous_start)),
+                &mut skipped,
+            )
+            .map_err(|s| match s {
+                Stop::Fail(e) => fail(e),
+                Stop::Changed(path) => fail(SnapshotError::SourceChanged { path }),
+            })?;
+        let entries = scanned
+            .iter()
+            .map(|s| ManifestEntry {
+                path: s.path.clone(),
+                sha256: s.sha256.clone(),
+            })
+            .collect();
+        self.scans
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .insert(project.as_str().to_owned(), (scanned, started));
+        Ok(entries)
     }
 }
 

@@ -4,6 +4,7 @@
 //! publishes every state change with a monotonic sequence. No lock is held
 //! while a Build runs: the scheduler's mutex only guards its bookkeeping.
 
+use application::artifact::CandidatePublisher;
 use application::build::{Closed, Disposition, Effect, Scheduler, View};
 use application::ports::{
     BoxFuture, BuildExecutor, BuildJob, BuildPlan, BuildProgress, BuildRecord, BuildRepository,
@@ -109,6 +110,16 @@ impl BuildService {
 
     pub fn set_debounce(&self, debounce_ms: u32) {
         self.inner.lock().scheduler.set_debounce(debounce_ms);
+    }
+
+    /// The viewer rejected the candidate of `build_id` (M4-05): the last
+    /// Build shown reads as failed with `ARTIFACT_INVALID`.
+    pub fn artifact_rejected(&self, build_id: &str) -> View {
+        let i = &self.inner;
+        let mut core = i.lock();
+        let fx = core.scheduler.artifact_rejected(build_id);
+        i.apply(&mut core, fx);
+        core.scheduler.view()
     }
 
     /// Auto build was turned off: a waiting automatic request is dropped.
@@ -329,6 +340,8 @@ pub struct SnapshotExecutor {
     runner: Arc<dyn BuildRunner>,
     repo: Arc<dyn BuildRepository>,
     building: Arc<Building>,
+    /// Registers the Artifact candidate of a run that exited 0 (M4-05).
+    candidates: Option<Arc<dyn CandidatePublisher>>,
 }
 
 /// The Projects with a Build in this executor.
@@ -396,7 +409,15 @@ impl SnapshotExecutor {
             runner,
             repo,
             building: Arc::default(),
+            candidates: None,
         }
+    }
+
+    /// A run that exits 0 publishes its Artifact candidate before the Build
+    /// ends (M4-05): an invalid PDF fails it with `ARTIFACT_INVALID`.
+    pub fn with_candidates(mut self, candidates: Arc<dyn CandidatePublisher>) -> Self {
+        self.candidates = Some(candidates);
+        self
     }
 }
 
@@ -439,19 +460,52 @@ impl BuildExecutor for SnapshotExecutor {
             };
             self.record_manifest(&job.build_id, Some(&snapshot.manifest_key));
             let (project, build_id) = (job.plan.project_id.clone(), job.build_id.clone());
-            let outcome = if cancel.is_cancelled() {
+            let publish = self
+                .candidates
+                .clone()
+                .map(|c| (c, job.clone(), snapshot.clone()));
+            let mut outcome = if cancel.is_cancelled() {
                 Outcome::Canceled
             } else {
                 self.runner
                     .run(job, snapshot, cancel.clone(), progress)
                     .await
             };
+            // Exit 0 (`validating`): the PDF becomes an Artifact candidate, or
+            // the Build fails with ARTIFACT_INVALID; a cancel that arrived
+            // meanwhile discards it, so it is never promoted (M4-05).
+            if let Some((c, job, snapshot)) = publish.filter(|_| outcome == Outcome::Succeeded) {
+                let c2 = c.clone();
+                if !cancel.is_cancelled() {
+                    let published =
+                        tokio::task::spawn_blocking(move || c2.publish(&job, &snapshot)).await;
+                    outcome = match published {
+                        Ok(Ok(())) => Outcome::Succeeded,
+                        Ok(Err(e)) => {
+                            eprintln!("build {build_id}: no Artifact candidate ({e:?})");
+                            Outcome::failed(e.error_code())
+                        }
+                        Err(e) => {
+                            eprintln!("build {build_id}: publishing stopped unexpectedly: {e}");
+                            Outcome::failed("INTERNAL")
+                        }
+                    };
+                }
+                if cancel.is_cancelled() {
+                    let (p, b) = (project.clone(), build_id.clone());
+                    let _ = tokio::task::spawn_blocking(move || c.discard(&p, &b)).await;
+                    outcome = Outcome::Canceled;
+                }
+            }
             // Only a Build that may become an Artifact keeps its manifest. A
             // canceled one (the scheduler also records a cancel requested
             // after the runner succeeded as canceled) or a failed one drops
             // it, and `build.manifest_key` is cleared so it never points at a
-            // missing file.
-            if outcome != Outcome::Succeeded || cancel.is_cancelled() {
+            // missing file. Once a candidate is published its manifest is part
+            // of the Artifact: a cancel that arrives later never removes it
+            // (the candidate goes whole, or the Artifact keeps it, M4-05).
+            if outcome != Outcome::Succeeded || (cancel.is_cancelled() && self.candidates.is_none())
+            {
                 let snapshots = self.snapshots.clone();
                 let (p, b) = (project, build_id.clone());
                 let _ = tokio::task::spawn_blocking(move || snapshots.discard(&p, &b)).await;

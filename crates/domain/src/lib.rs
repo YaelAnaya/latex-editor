@@ -6,6 +6,7 @@ pub mod document;
 pub mod ids;
 pub mod magic;
 pub mod paths;
+pub mod pdf;
 pub mod product;
 pub mod project;
 pub mod settings;

@@ -177,12 +177,21 @@ async fn pick_folder(
     .map_err(|_| AppError::new(ErrorCode::Internal, "error.internal"))
 }
 
-/// Before opening another folder, release the current lock and stop its watcher and TexLab.
+/// Before opening another folder, release the current lock and stop its
+/// watcher and TexLab; its un-acked Artifact candidates are discarded.
 fn release_current(app: &AppHandle, state: &AppState) {
     state.generation.fetch_add(1, Ordering::SeqCst);
-    *state.open.lock().unwrap_or_else(|p| p.into_inner()) = None;
+    let previous = state
+        .open
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .take()
+        .map(|(id, _)| id);
     crate::lsp_cmds::stop(app);
     crate::build_cmds::stop(app);
+    if let Some(id) = previous {
+        crate::artifact_cmds::workspace_closed(app, &id);
+    }
 }
 
 #[tauri::command]
@@ -297,6 +306,8 @@ pub async fn project_close(
         // An active Build is canceled and its process tree stopped before
         // the close answers (APP_FLOW §7): nothing keeps running behind Welcome.
         crate::build_cmds::stop_and_wait(&app, crate::build_cmds::STOP_WAIT).await;
+        // Never promoted from a closed Workspace; then the cache is swept (TRD §5).
+        crate::artifact_cmds::workspace_closed(&app, &id);
     }
     Ok(())
 }

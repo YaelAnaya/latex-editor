@@ -1015,3 +1015,44 @@ fn a_main_document_latexmk_would_pass_to_the_shell_is_refused_before_anything_st
     );
     assert_eq!(f.main.lock().unwrap().as_deref(), Some(name));
 }
+
+#[test]
+fn a_succeeded_run_stays_validating_until_the_viewer_acks_it() {
+    let ids = ids();
+    let mut s = Scheduler::new(800);
+    s.request(Trigger::Manual, plan("a.tex"), 0, &ids).unwrap();
+    let fx = s.finished("b1", Outcome::Succeeded, 5, &ids, KEEP);
+    assert!(
+        !fx.iter().any(|e| matches!(e, Effect::Record { .. })),
+        "only the ack writes `succeeded` (M4-05): {fx:?}"
+    );
+    assert!(fx.contains(&Effect::Completed {
+        build_id: "b1".into(),
+        outcome: Outcome::Succeeded
+    }));
+    // A failed run is recorded at once, as before.
+    s.request(Trigger::Manual, plan("a.tex"), 6, &ids).unwrap();
+    let fx = s.finished("b2", Outcome::failed("TOOL_FAILED"), 9, &ids, KEEP);
+    assert!(fx.contains(&Effect::Record {
+        build_id: "b2".into(),
+        status: Status::Failed,
+        error_code: Some("TOOL_FAILED".into())
+    }));
+}
+
+#[test]
+fn a_rejected_candidate_reads_as_failed_only_for_the_last_build() {
+    let ids = ids();
+    let mut s = Scheduler::new(800);
+    s.request(Trigger::Manual, plan("a.tex"), 0, &ids).unwrap();
+    s.finished("b1", Outcome::Succeeded, 5, &ids, KEEP);
+    assert!(s.artifact_rejected("other").is_empty());
+    assert_eq!(s.artifact_rejected("b1"), vec![Effect::Changed]);
+    let last = s.view().last.unwrap();
+    assert_eq!(
+        (last.status, last.error_code.as_deref()),
+        (Status::Failed, Some("ARTIFACT_INVALID"))
+    );
+    s.close();
+    assert!(s.artifact_rejected("b1").is_empty(), "nothing after close");
+}
