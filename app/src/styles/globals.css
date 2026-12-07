@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @import "tw-animate-css";
+@import "./pdf-text-layer.css";
 
 /*
  * Design tokens (docs/UX_UI_DESIGN_BRIEF.md §3). Features use the semantic

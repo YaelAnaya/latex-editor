@@ -4,13 +4,16 @@
 //! (`artifact_read_pdf`, raw bytes) and answers `artifact_ack`, which promotes
 //! it to Last Good Artifact (`workspace://artifact-ready`) or fails its Build.
 //! Every command is scoped to the open Workspace; file access goes only
-//! through registered Artifacts.
+//! through registered Artifacts. `artifact_export` (M5-02) writes a copy of
+//! the Last Good Artifact's PDF where the user chose in the native save
+//! dialog.
 
 use crate::{AppState, errors};
-use application::artifact::{AckError, AckOutcome, ArtifactRecord, Verdict};
+use application::artifact::{AckError, AckOutcome, ArtifactRecord, ExportError, Verdict};
+use application::ports::SaveDestination;
 use contract::artifact::{
     ARTIFACT_CANDIDATE_EVENT, ARTIFACT_READY_EVENT, Artifact, ArtifactAck, ArtifactGetInput,
-    ArtifactReadInput, ArtifactStatus, ArtifactStatusInput, ArtifactVerdict,
+    ArtifactReadInput, ArtifactStatus, ArtifactStatusInput, ArtifactVerdict, ExportResult,
 };
 use contract::error::{AppError, DetailValue, ErrorCode};
 use contract::event::EventEnvelope;
@@ -21,6 +24,7 @@ use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Emitter, Manager, State};
+use tauri_plugin_dialog::DialogExt;
 
 /// What the PDF commands share.
 pub(crate) struct ArtifactState {
@@ -343,4 +347,157 @@ pub async fn artifact_ack(
     };
     let artifacts = state.artifact.artifacts.clone();
     blocking(move || status_of(&artifacts, &id, &root, Some(main))).await
+}
+
+/// The native save dialog (application port [`SaveDestination`]): proposes
+/// the name, filters on PDF. Blocks until the user answers, so it runs off
+/// the main thread and off the async runtime, like `pick_folder`.
+struct SaveDialog(AppHandle);
+
+impl SaveDestination for SaveDialog {
+    fn choose(&self, suggested_name: &str) -> Option<PathBuf> {
+        self.0
+            .dialog()
+            .file()
+            .set_file_name(suggested_name)
+            .add_filter("PDF", &["pdf"])
+            .blocking_save_file()
+            .and_then(|p| p.into_path().ok())
+    }
+}
+
+/// The single mapping of export failures to `AppError`. None is retryable:
+/// trying again without changing the destination fails the same way.
+pub(crate) fn export_error(e: ExportError) -> AppError {
+    let failed = || AppError::new(ErrorCode::IoError, "artifact.exportFailed");
+    match e {
+        ExportError::Unknown => not_found(),
+        ExportError::NotLastGood => AppError::new(ErrorCode::Conflict, "artifact.notLastGood"),
+        ExportError::Extension => {
+            AppError::new(ErrorCode::InvalidArgument, "artifact.exportExtension")
+                .detail("field", DetailValue::Text("destination".into()))
+        }
+        ExportError::InvalidPath(reason) => {
+            AppError::new(ErrorCode::InvalidArgument, "error.invalidArgument")
+                .detail("field", DetailValue::Text("destination".into()))
+                .detail("reason", DetailValue::Text(reason.into()))
+        }
+        ExportError::Denied(reason) => {
+            AppError::new(ErrorCode::PathDenied, "artifact.exportDenied")
+                .detail("reason", DetailValue::Text(reason.into()))
+        }
+        ExportError::HashMismatch => {
+            eprintln!("export: the copy did not match the Artifact; nothing was written");
+            failed().detail("reason", DetailValue::Text("hashMismatch".into()))
+        }
+        ExportError::Failed(message) => {
+            eprintln!("export: {message}");
+            failed()
+        }
+        ExportError::Storage(k) => errors::to_app_error(k),
+    }
+}
+
+/// Writes a copy of the Last Good Artifact's PDF where the user chooses in
+/// the native save dialog (proposed: `<Main Document stem>.pdf`); null when
+/// the dialog was canceled. Only the current Last Good Artifact of its Main
+/// Document is exported (`CONFLICT` `artifact.notLastGood` otherwise, checked
+/// before the dialog and again after it; `NOT_FOUND` if it went meanwhile).
+/// The destination never comes from the renderer; a
+/// `.pdf` name is required (`artifact.exportExtension`), and the app cache or
+/// a folder are refused (`PATH_DENIED` `artifact.exportDenied`). The copy is
+/// hashed against the Artifact before it replaces anything (`IO_ERROR`
+/// `artifact.exportFailed`, `reason: hashMismatch` when it differed).
+#[tauri::command]
+pub async fn artifact_export(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    input: serde_json::Value,
+) -> Result<Option<ExportResult>, AppError> {
+    let input: ArtifactGetInput = errors::parse_payload(input, "input", 4096)?;
+    let (id, _, _, _) = crate::lsp_cmds::open_workspace(&state, &input.project_id)?;
+    state.artifact.recovered().await;
+    // Held like the viewer's PDF for as long as the Workspace is open: a
+    // sweep while the dialog is up keeps its files (the export re-checks
+    // that it is still the Last Good Artifact after the dialog anyway).
+    crate::sync_cmds::pin(&state, &id, &input.artifact_id).await;
+    let artifacts = state.artifact.artifacts.clone();
+    let dialog = SaveDialog(app);
+    let written = blocking(move || {
+        artifacts
+            .export(&id, &input.artifact_id, &dialog)
+            .map_err(export_error)
+    })
+    .await?;
+    written
+        .map(|p| {
+            p.to_str()
+                .map(|path| ExportResult {
+                    path: path.to_owned(),
+                })
+                .ok_or_else(|| export_error(ExportError::InvalidPath("the path is not UTF-8")))
+        })
+        .transpose()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use contract::error::DetailValue::Text;
+
+    #[test]
+    fn export_errors_map_to_the_contract() {
+        for (err, code, key) in [
+            (
+                ExportError::Unknown,
+                ErrorCode::NotFound,
+                "artifact.notFound",
+            ),
+            (
+                ExportError::NotLastGood,
+                ErrorCode::Conflict,
+                "artifact.notLastGood",
+            ),
+            (
+                ExportError::Extension,
+                ErrorCode::InvalidArgument,
+                "artifact.exportExtension",
+            ),
+            (
+                ExportError::InvalidPath("the folder does not exist"),
+                ErrorCode::InvalidArgument,
+                "error.invalidArgument",
+            ),
+            (
+                ExportError::Denied("appCache"),
+                ErrorCode::PathDenied,
+                "artifact.exportDenied",
+            ),
+            (
+                ExportError::HashMismatch,
+                ErrorCode::IoError,
+                "artifact.exportFailed",
+            ),
+            (
+                ExportError::Failed("write temp file: StorageFull".into()),
+                ErrorCode::IoError,
+                "artifact.exportFailed",
+            ),
+        ] {
+            let e = export_error(err);
+            assert_eq!((e.code, e.message_key.as_str()), (code, key));
+            assert!(!e.retryable, "{key}");
+        }
+        let d = export_error(ExportError::HashMismatch).details.unwrap();
+        assert_eq!(d["reason"], Text("hashMismatch".into()));
+        let d = export_error(ExportError::Denied("appCache"))
+            .details
+            .unwrap();
+        assert_eq!(d["reason"], Text("appCache".into()));
+        let e = export_error(ExportError::Failed("/Users/someone/secret: x".into()));
+        assert!(
+            !serde_json::to_string(&e).unwrap().contains("secret"),
+            "OS messages and paths stay out of the payload"
+        );
+    }
 }

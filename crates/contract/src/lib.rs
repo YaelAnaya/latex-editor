@@ -68,6 +68,10 @@ pub const COMMANDS: &[&str] = &[
     "sync_forward",
     "sync_inverse",
     "artifact_page_boxes",
+    "artifact_export",
+    "viewer_state_get",
+    "viewer_state_put",
+    "system_open_url",
 ];
 
 #[cfg(test)]

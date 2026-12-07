@@ -66,9 +66,9 @@ pub(crate) fn sync_error(e: SyncError) -> AppError {
 }
 
 /// Marks the Artifact as held by the viewer (as `artifact_read_pdf` does), so
-/// the cache sweep keeps it while SyncTeX works on it. An unknown one is left
-/// to the command to refuse.
-async fn pin(state: &AppState, project: &ProjectId, artifact_id: &str) {
+/// the cache sweep keeps it while SyncTeX (or an export) works on it. An
+/// unknown one is left to the command to refuse.
+pub(crate) async fn pin(state: &AppState, project: &ProjectId, artifact_id: &str) {
     let artifacts = state.artifact.artifacts.clone();
     let (p, id) = (project.clone(), artifact_id.to_owned());
     let found = tauri::async_runtime::spawn_blocking(move || artifacts.get(&p, &id)).await;

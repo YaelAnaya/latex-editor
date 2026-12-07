@@ -4,7 +4,7 @@
 use crate::COMMANDS;
 use crate::artifact::{
     ARTIFACT_CANDIDATE_EVENT, ARTIFACT_READY_EVENT, Artifact, ArtifactAck, ArtifactGetInput,
-    ArtifactReadInput, ArtifactStatus, ArtifactStatusInput, ArtifactVerdict,
+    ArtifactReadInput, ArtifactStatus, ArtifactStatusInput, ArtifactVerdict, ExportResult,
 };
 use crate::build::{
     ActiveBuild, BuildCancelInput, BuildDisposition, BuildRequest, BuildRequestOutcome,
@@ -27,12 +27,12 @@ use crate::files::{
 };
 use crate::lsp::{LspConnection, LspStateKind, LspStatus};
 use crate::session::{
-    Activity, DraftAck, DraftDiscard, DraftPut, Position, RecoveryDraft, SessionLayout,
-    SessionState, SessionTab,
+    Activity, DraftAck, DraftDiscard, DraftPut, FitMode, Position, RecoveryDraft, SessionLayout,
+    SessionState, SessionTab, ViewerPosition, ViewerState, ViewerStatePut, ViewerZoom,
 };
 use crate::settings::{LanguagePreference, Settings, SettingsPatch, ThemePreference};
 use crate::sync::{PageBoxes, SyncBox, SyncForwardInput, SyncInverseInput, SyncLocation};
-use crate::system::{AppInfo, CspViolation};
+use crate::system::{AppInfo, CspViolation, OpenUrlInput};
 use crate::toolchain::{
     TexbinSource, ToolStateKind, ToolStatus, ToolchainReport, ToolchainSetPath,
 };
@@ -195,6 +195,85 @@ fn round_trips_and_writes_fixtures() {
         "enums are closed"
     );
 
+    // M5-02: the viewer state per Main Document; zoom is a fit mode or a scale.
+    let viewer = ViewerState {
+        viewers: [
+            (
+                "capítulos/tesis.tex".to_owned(),
+                ViewerPosition {
+                    page: 3,
+                    offset: 0.4,
+                    zoom: ViewerZoom::Fit(FitMode::FitWidth),
+                },
+            ),
+            (
+                "main.tex".to_owned(),
+                ViewerPosition {
+                    page: 1,
+                    offset: 0.0,
+                    zoom: ViewerZoom::Scale(1.5),
+                },
+            ),
+        ]
+        .into_iter()
+        .collect(),
+    };
+    let viewer_json = serde_json::to_value(&viewer).unwrap();
+    assert_eq!(
+        serde_json::from_value::<ViewerState>(viewer_json.clone()).unwrap(),
+        viewer
+    );
+    assert_eq!(
+        viewer_json["viewers"]["capítulos/tesis.tex"]["zoom"],
+        "fitWidth"
+    );
+    assert_eq!(viewer_json["viewers"]["main.tex"]["zoom"], 1.5);
+    assert_eq!(
+        serde_json::from_str::<ViewerZoom>(r#""fitPage""#).unwrap(),
+        ViewerZoom::Fit(FitMode::FitPage)
+    );
+    for bad in [
+        r#"{"page": 1, "offset": 0, "zoom": "fitHeight"}"#,
+        r#"{"page": 1, "offset": 0, "zoom": null}"#,
+        r#"{"page": -1, "offset": 0, "zoom": 1}"#,
+        r#"{"page": 1, "offset": 0, "zoom": 1, "rotation": 90}"#,
+    ] {
+        assert!(
+            serde_json::from_str::<ViewerPosition>(bad).is_err(),
+            "{bad}"
+        );
+    }
+    let viewer_put = ViewerStatePut {
+        project_id: "4b0c4c1e-8f4e-4d38-9d43-1f7a1a2b3c4d".into(),
+        viewers: viewer.viewers.clone(),
+    };
+    assert_eq!(
+        serde_json::from_value::<ViewerStatePut>(serde_json::to_value(&viewer_put).unwrap())
+            .unwrap(),
+        viewer_put
+    );
+    let export = ExportResult {
+        path: "/Users/me/Documents/Reporte ñ 2026.pdf".into(),
+    };
+    assert_eq!(
+        serde_json::from_value::<ExportResult>(serde_json::to_value(&export).unwrap()).unwrap(),
+        export
+    );
+    assert!(
+        serde_json::from_str::<ArtifactGetInput>(
+            r#"{"projectId": "p", "artifactId": "a", "path": "/tmp/x.pdf"}"#
+        )
+        .is_err(),
+        "the export destination never comes from the renderer"
+    );
+    let open_url = OpenUrlInput {
+        url: "https://example.com/a?b=c#d".into(),
+    };
+    assert_eq!(
+        serde_json::from_value::<OpenUrlInput>(serde_json::to_value(&open_url).unwrap()).unwrap(),
+        open_url
+    );
+
     let fixtures = serde_json::json!({
         "commands": COMMANDS,
         "events": { "fsChanged": crate::files::FS_CHANGED_EVENT, "closeRequested": crate::session::CLOSE_REQUESTED_EVENT, "lspState": crate::lsp::LSP_STATE_EVENT, "buildState": crate::build::BUILD_STATE_EVENT },
@@ -297,6 +376,25 @@ fn round_trips_and_writes_fixtures() {
             "unavailableError": AppError::new(ErrorCode::SyncUnavailable, "sync.noFile"),
             "toolMissingError": AppError::new(ErrorCode::ToolMissing, "sync.toolMissing")
                 .detail("tool", DetailValue::Text("synctex".into())),
+        },
+        // M5-02: export, the persisted viewer state and external links.
+        "export": {
+            "input": ArtifactGetInput { project_id: "4b0c4c1e-8f4e-4d38-9d43-1f7a1a2b3c4d".into(), artifact_id: "a1".into() },
+            "result": export,
+            "notLastGoodError": AppError::new(ErrorCode::Conflict, "artifact.notLastGood"),
+            "extensionError": AppError::new(ErrorCode::InvalidArgument, "artifact.exportExtension"),
+            "deniedError": AppError::new(ErrorCode::PathDenied, "artifact.exportDenied"),
+            "failedError": AppError::new(ErrorCode::IoError, "artifact.exportFailed")
+                .detail("reason", DetailValue::Text("hashMismatch".into())),
+        },
+        "viewer": {
+            "state": viewer,
+            "stateEmpty": ViewerState::default(),
+            "put": viewer_put,
+        },
+        "openUrl": {
+            "input": open_url,
+            "notAllowedError": AppError::new(ErrorCode::InvalidArgument, "link.notAllowed"),
         },
         "workspaceState": WorkspaceState {
             project: ProjectSummary { id: "4b0c4c1e-8f4e-4d38-9d43-1f7a1a2b3c4d".into(), display_name: "Tésis".into(), root_path: "/Users/me/Tésis".into(), last_opened_at: "2026-12-05T10:00:00Z".into(), trusted: false, missing: false, recovery_drafts: 2 },
@@ -561,6 +659,15 @@ fn command_inputs_have_no_process_fields() {
             page: 1,
             x: 0.0,
             y: 0.0,
+        })
+        .unwrap(),
+        serde_json::to_value(ViewerStatePut {
+            project_id: "p".into(),
+            viewers: std::collections::BTreeMap::new(),
+        })
+        .unwrap(),
+        serde_json::to_value(OpenUrlInput {
+            url: "https://example.com".into(),
         })
         .unwrap(),
         serde_json::to_value(SessionState {

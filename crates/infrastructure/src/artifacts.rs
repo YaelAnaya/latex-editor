@@ -871,5 +871,7 @@ impl CandidatePublisher for Artifacts {
     }
 }
 
+mod export;
+
 #[cfg(test)]
 mod tests;

@@ -20,9 +20,31 @@ pub trait ProjectRepository: Send + Sync {
 }
 
 pub trait SessionRepository: Send + Sync {
-    /// Replaces the session and its tabs atomically.
+    /// Replaces the session and its tabs atomically. The viewer state is not
+    /// touched: `session.viewer_json` is taken from `session` only when the
+    /// row is created, and afterwards only [`Self::put_viewer`] writes it, so
+    /// a session write never undoes a viewer write racing it.
     fn put(&self, session: &Session, updated_at: &str) -> Result<(), AppErrorKind>;
     fn get(&self, project_id: &ProjectId) -> Result<Option<Session>, AppErrorKind>;
+    /// Replaces `session.viewer_json` (M5-02), creating the session row (no
+    /// tabs, an empty layout) when there is none. The JSON is validated by
+    /// the caller.
+    fn put_viewer(
+        &self,
+        project_id: &ProjectId,
+        viewer_json: &str,
+        updated_at: &str,
+    ) -> Result<(), AppErrorKind>;
+    /// `session.viewer_json`, when a session row exists.
+    fn get_viewer(&self, project_id: &ProjectId) -> Result<Option<String>, AppErrorKind>;
+}
+
+/// Port: where the user wants a copy written, asked in a native save dialog
+/// (never a path from the renderer, TRD §9). Blocking: it waits for the user.
+pub trait SaveDestination: Send + Sync {
+    /// `suggested_name` is the proposed file name (`<Main Document stem>.pdf`).
+    /// The absolute path chosen, or `None` when the dialog was canceled.
+    fn choose(&self, suggested_name: &str) -> Option<std::path::PathBuf>;
 }
 
 /// Recovery Drafts, one per (Project, path).

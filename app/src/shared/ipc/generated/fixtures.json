@@ -265,7 +265,11 @@
     "build_logs",
     "sync_forward",
     "sync_inverse",
-    "artifact_page_boxes"
+    "artifact_page_boxes",
+    "artifact_export",
+    "viewer_state_get",
+    "viewer_state_put",
+    "system_open_url"
   ],
   "createProjectInput": {
     "bibliography": true,
@@ -333,6 +337,38 @@
     "closeRequested": "app://close-requested",
     "fsChanged": "workspace://fs-changed",
     "lspState": "workspace://lsp-state"
+  },
+  "export": {
+    "deniedError": {
+      "code": "PATH_DENIED",
+      "messageKey": "artifact.exportDenied",
+      "retryable": false
+    },
+    "extensionError": {
+      "code": "INVALID_ARGUMENT",
+      "messageKey": "artifact.exportExtension",
+      "retryable": false
+    },
+    "failedError": {
+      "code": "IO_ERROR",
+      "details": {
+        "reason": "hashMismatch"
+      },
+      "messageKey": "artifact.exportFailed",
+      "retryable": false
+    },
+    "input": {
+      "artifactId": "a1",
+      "projectId": "4b0c4c1e-8f4e-4d38-9d43-1f7a1a2b3c4d"
+    },
+    "notLastGoodError": {
+      "code": "CONFLICT",
+      "messageKey": "artifact.notLastGood",
+      "retryable": false
+    },
+    "result": {
+      "path": "/Users/me/Documents/Reporte ñ 2026.pdf"
+    }
   },
   "fileEntries": [
     {
@@ -403,6 +439,16 @@
   },
   "lspStatus": {
     "state": "ready"
+  },
+  "openUrl": {
+    "input": {
+      "url": "https://example.com/a?b=c#d"
+    },
+    "notAllowedError": {
+      "code": "INVALID_ARGUMENT",
+      "messageKey": "link.notAllowed",
+      "retryable": false
+    }
   },
   "projectSetTrust": {
     "change": "enableRestrictedShellEscape",
@@ -639,6 +685,40 @@
         "state": "invalid"
       }
     ]
+  },
+  "viewer": {
+    "put": {
+      "projectId": "4b0c4c1e-8f4e-4d38-9d43-1f7a1a2b3c4d",
+      "viewers": {
+        "capítulos/tesis.tex": {
+          "offset": 0.4,
+          "page": 3,
+          "zoom": "fitWidth"
+        },
+        "main.tex": {
+          "offset": 0.0,
+          "page": 1,
+          "zoom": 1.5
+        }
+      }
+    },
+    "state": {
+      "viewers": {
+        "capítulos/tesis.tex": {
+          "offset": 0.4,
+          "page": 3,
+          "zoom": "fitWidth"
+        },
+        "main.tex": {
+          "offset": 0.0,
+          "page": 1,
+          "zoom": 1.5
+        }
+      }
+    },
+    "stateEmpty": {
+      "viewers": {}
+    }
   },
   "workspaceState": {
     "candidates": [

@@ -42,7 +42,7 @@ Schematic wireframe; not a high-fidelity visual design. Top toolbar 48 px; activ
 | Activity rail | Explorer, Outline, Bibliography and Source Control (the last two in v1.1); Lucide icons with labels/tooltip. Selection by icon and title. |
 | Explorer | Tree with 16 px indentation, lazy expand, file icons, context menu, dirty badges, and clear operations. |
 | Editor | Horizontally scrollable tabs, dirty dot, close, gutter with diagnostics; CM6; context menu for definition/references and sync. |
-| PDF | Compact toolbar, page, search, zoom, fit, export, sync; persistent stale state. White pages even in dark theme. |
+| PDF | Compact toolbar, page, search, zoom, fit, export, sync; persistent stale state. White pages even in dark theme. Implemented in M5-02 (sync buttons in M5-04): a toolbar with a roving tabindex (one Tab stop, arrows move between controls; in the page field the arrows move the caret until it reaches an edge), page field `n / N` (Enter jumps, clamped), previous/next, zoom −/+ with the value (25–400 % in fixed steps), fit width, fit page, search, export, and "Build failed" / "Out of date" badges; Ctrl/Cmd+=/−/0 and Ctrl/Cmd+F only while the focus is in the pane; banners under the toolbar (§6). |
 | Bottom panel | Problems, Build log, References; counters, filters, navigation, selectable text, optional follow tail. |
 | Outline | Tree of sections/symbols, active selection and version-based updates; empty state with explanation. |
 | Bibliography | Search, key/title/author/year list, open source and insert citation, Add entry dialog. |
@@ -103,7 +103,9 @@ Shortcuts are not OS-global; a single keymap per context, with no conflicts with
 | TeX missing | "We couldn't find latexmk. You can keep editing; set up TeX to build." Set up tools |
 | LSP down | "LaTeX assistance isn't available. Editing still works." Retry |
 | Build fails | "The build finished with errors. The last valid PDF is kept." View problems |
-| PDF stale | "This PDF doesn't include your recent changes." Build |
+| PDF stale | Badge "Out of date" (GLOSSARY) and "This PDF doesn't include your recent changes." Build (M5-02; only disk changes count, never unsaved edits) |
+| PDF of a failed build | "Result of the last successful build, {time}." View problems, and a "Build failed" badge; with no previous PDF "No PDF yet. The build finished with errors." Go to Problems (M5-02; failed outranks stale, one banner at a time) |
+| External link in the PDF | "Open this link?" with the full URL; Cancel / Open (M5-02; only web and email links) |
 | Sync stale | "This location belongs to a different revision of the file." Save and build |
 | External conflict | "The file changed outside the editor." Compare / Reload / Keep copy |
 | Draft | "We found unsaved changes from your previous session." Review / Later |

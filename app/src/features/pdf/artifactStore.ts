@@ -22,6 +22,7 @@ import {
   useDocuments,
 } from "./documents";
 import { isDocumentError, MAX_PDF_BYTES, openWithPdfJs, type PdfOpener, type PdfSource } from "./pdfjs";
+import { loadViewerState, resetViewerState } from "./viewerState";
 
 /**
  * Why the newest candidate was left un-acked: over the viewer's limit, or it
@@ -33,8 +34,8 @@ export type ArtifactNotice = "tooLarge" | "unreadable";
 
 interface ArtifactStore {
   /**
-   * The active Main Document's Last Good Artifact (shown as "Last successful
-   * build" with its `builtAt` when a later Build fails) and pending candidate.
+   * The active Main Document's Last Good Artifact (its `builtAt` is in the
+   * failed banner, "Result of the last successful build", M5-02) and pending candidate.
    * From the backend only; null until the first snapshot.
    */
   status: ArtifactStatus | null;
@@ -226,6 +227,7 @@ export function usePdfArtifacts(projectId: string | undefined, mainDocument: str
   useEffect(() => {
     useArtifacts.setState({ status: null, checking: null, notice: null });
     if (!projectId) return;
+    void loadViewerState(projectId);
     let live = true;
     setDisplaySource((a) => ({ opener, source: sourceFor(projectId, a) }));
     const offs: (() => void)[] = [];
@@ -284,6 +286,8 @@ export function usePdfArtifacts(projectId: string | undefined, mainDocument: str
       newestOf.clear();
       useArtifacts.setState({ status: null, checking: null, notice: null });
       releaseAll();
+      // Flushed by the close flow before the Project closed (`persistNow`).
+      resetViewerState();
     };
   }, [projectId]);
 
