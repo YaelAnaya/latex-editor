@@ -9,6 +9,7 @@ mod errors;
 mod files_cmds;
 mod lsp_cmds;
 mod session_cmds;
+mod sync_cmds;
 mod workspace_cmds;
 
 use application::app_info::app_info as describe;
@@ -42,6 +43,7 @@ use infrastructure::folders::{DiskFolders, DiskLocks, UuidV4};
 use infrastructure::latexmk::LatexmkRunner;
 use infrastructure::process::Supervisor;
 use infrastructure::snapshot::{OperationLocks, SnapshotStore};
+use infrastructure::synctex::{LopdfPageBoxes, SyncService, SyncTexCli};
 use infrastructure::version::CrateVersion;
 use std::any::Any;
 use std::sync::atomic::{AtomicBool, AtomicU32};
@@ -99,6 +101,8 @@ pub(crate) struct AppState {
     pub(crate) stopping: Mutex<Vec<infrastructure::build::BuildService>>,
     /// Artifact candidates, Last Good Artifacts and the PDF commands (M4-05).
     pub(crate) artifact: artifact_cmds::ArtifactState,
+    /// SyncTeX forward/inverse and page boxes on Artifacts (M5-03).
+    pub(crate) sync: SyncService,
 }
 
 #[tauri::command]
@@ -325,6 +329,11 @@ pub fn run() {
             );
             let recent = startup_recovery(&db, clock.as_ref());
             let artifact_state = artifact_cmds::ArtifactState::new(artifacts.clone());
+            let sync = SyncService::new(
+                artifacts.clone(),
+                Arc::new(SyncTexCli::new(Arc::new(Supervisor))),
+                Arc::new(LopdfPageBoxes),
+            );
             artifact_state.start_recovery(recent);
             // Build logs (M4-04) are kept in the same cache, beside the artifacts.
             let build_logs = Arc::new(BuildLogs::persistent(cache.clone(), builds.clone()));
@@ -367,6 +376,7 @@ pub fn run() {
                 detecting: tokio::sync::Mutex::new(()),
                 stopping: Mutex::new(Vec::new()),
                 artifact: artifact_state,
+                sync,
             });
             // An unbundled binary started from a terminal opens behind other windows otherwise (M0-01).
             if let Some(w) = app.get_webview_window("main") {
@@ -419,7 +429,10 @@ pub fn run() {
             artifact_cmds::artifact_get,
             artifact_cmds::artifact_read_pdf,
             artifact_cmds::artifact_ack,
-            build_log_cmds::build_logs
+            build_log_cmds::build_logs,
+            sync_cmds::sync_forward,
+            sync_cmds::sync_inverse,
+            sync_cmds::artifact_page_boxes
         ])
         // Closing the window or quitting first lets the frontend resolve unsaved
         // changes and flush Recovery Drafts and the session (APP_FLOW §7).

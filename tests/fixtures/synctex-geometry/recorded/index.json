@@ -1,0 +1,236 @@
+{
+  "recordings": [
+    {
+      "mainDocument": "main.tex",
+      "pageBoxes": [
+        {
+          "crop": [0.0, 0.0, 595.276, 841.89],
+          "media": [0.0, 0.0, 595.276, 841.89],
+          "rotate": 0
+        },
+        {
+          "crop": [0.0, 0.0, 595.276, 841.89],
+          "media": [0.0, 0.0, 595.276, 841.89],
+          "rotate": 0
+        }
+      ],
+      "pdf": "main.pdf",
+      "probes": [
+        {
+          "kind": "preamble",
+          "line": 2,
+          "path": "main.tex",
+          "view": "main-view-line2.txt"
+        },
+        {
+          "kind": "blank",
+          "line": 7,
+          "path": "main.tex",
+          "view": "main-view-line7.txt"
+        },
+        {
+          "kind": "lastLine",
+          "line": 21,
+          "path": "main.tex",
+          "view": "main-view-line21.txt"
+        },
+        {
+          "kind": "pastEnd",
+          "line": 22,
+          "path": "main.tex",
+          "view": "main-view-line22.txt"
+        },
+        {
+          "kind": "pastEnd",
+          "line": 200,
+          "path": "main.tex",
+          "view": "main-view-line200.txt"
+        }
+      ],
+      "queries": [
+        {
+          "edit": "main-edit-MARKALPHA.txt",
+          "editAt": {
+            "page": 1,
+            "x": 297.638,
+            "y": 100.185
+          },
+          "line": 8,
+          "marker": "MARKALPHA",
+          "path": "main.tex",
+          "view": "main-view-MARKALPHA.txt"
+        },
+        {
+          "edit": "main-edit-MARKBETA.txt",
+          "editAt": {
+            "page": 1,
+            "x": 297.638,
+            "y": 338.912
+          },
+          "line": 12,
+          "marker": "MARKBETA",
+          "path": "main.tex",
+          "view": "main-view-MARKBETA.txt"
+        },
+        {
+          "edit": "main-edit-MARKDELTA.txt",
+          "editAt": {
+            "page": 2,
+            "x": 297.638,
+            "y": 78.366
+          },
+          "line": 17,
+          "marker": "MARKDELTA",
+          "path": "main.tex",
+          "view": "main-view-MARKDELTA.txt"
+        },
+        {
+          "edit": "main-edit-MARKEPSILON.txt",
+          "editAt": {
+            "page": 2,
+            "x": 297.638,
+            "y": 90.322
+          },
+          "line": 19,
+          "marker": "MARKEPSILON",
+          "path": "main.tex",
+          "view": "main-view-MARKEPSILON.txt"
+        },
+        {
+          "edit": "main-edit-MARKGAMMA.txt",
+          "editAt": {
+            "page": 1,
+            "x": 297.638,
+            "y": 361.854
+          },
+          "line": 4,
+          "marker": "MARKGAMMA",
+          "path": "capítulos/sección.tex",
+          "view": "main-view-MARKGAMMA.txt"
+        }
+      ],
+      "snapshotRoot": "/private/var/folders/ql/rq5lk03j1kd57q492r6z8d_r0000gn/T/.tmpwpERRQ/cache/projects/0d6b8f4e-2c1a-4f3b-9e5d-7a8b9c0d1e2f/main/main-f67098301b6788c19af2853a/src",
+      "synctex": "main.synctex.gz"
+    },
+    {
+      "mainDocument": "cropped.tex",
+      "pageBoxes": [
+        {
+          "crop": [40.0, 60.0, 530.0, 800.0],
+          "media": [0.0, 0.0, 595.276, 841.89],
+          "rotate": 0
+        }
+      ],
+      "pdf": "cropped.pdf",
+      "probes": [
+        {
+          "kind": "comment",
+          "line": 3,
+          "path": "cropped.tex",
+          "view": "cropped-view-line3.txt"
+        }
+      ],
+      "queries": [
+        {
+          "edit": "cropped-edit-MARKCROPA.txt",
+          "editAt": {
+            "page": 1,
+            "x": 297.638,
+            "y": 78.338
+          },
+          "line": 6,
+          "marker": "MARKCROPA",
+          "path": "cropped.tex",
+          "view": "cropped-view-MARKCROPA.txt"
+        },
+        {
+          "edit": "cropped-edit-MARKCROPB.txt",
+          "editAt": {
+            "page": 1,
+            "x": 297.638,
+            "y": 260.372
+          },
+          "line": 10,
+          "marker": "MARKCROPB",
+          "path": "cropped.tex",
+          "view": "cropped-view-MARKCROPB.txt"
+        }
+      ],
+      "snapshotRoot": "/private/var/folders/ql/rq5lk03j1kd57q492r6z8d_r0000gn/T/.tmpwpERRQ/cache/projects/0d6b8f4e-2c1a-4f3b-9e5d-7a8b9c0d1e2f/main/cropped-ed7007c0bd5eb09ff2c5d00b/src",
+      "synctex": "cropped.synctex.gz"
+    },
+    {
+      "mainDocument": "rotated.tex",
+      "pageBoxes": [
+        {
+          "crop": [30.0, 50.0, 560.0, 800.0],
+          "media": [0.0, 0.0, 595.276, 841.89],
+          "rotate": 90
+        }
+      ],
+      "pdf": "rotated.pdf",
+      "probes": [],
+      "queries": [
+        {
+          "edit": "rotated-edit-MARKROTA.txt",
+          "editAt": {
+            "page": 1,
+            "x": 297.638,
+            "y": 78.338
+          },
+          "line": 6,
+          "marker": "MARKROTA",
+          "path": "rotated.tex",
+          "view": "rotated-view-MARKROTA.txt"
+        },
+        {
+          "edit": "rotated-edit-MARKROTB.txt",
+          "editAt": {
+            "page": 1,
+            "x": 297.638,
+            "y": 232.026
+          },
+          "line": 10,
+          "marker": "MARKROTB",
+          "path": "rotated.tex",
+          "view": "rotated-view-MARKROTB.txt"
+        }
+      ],
+      "snapshotRoot": "/private/var/folders/ql/rq5lk03j1kd57q492r6z8d_r0000gn/T/.tmpwpERRQ/cache/projects/0d6b8f4e-2c1a-4f3b-9e5d-7a8b9c0d1e2f/main/rotated-22565c41cc9fb4e465ba8afc/src",
+      "synctex": "rotated.synctex.gz"
+    },
+    {
+      "mainDocument": "alternatives.tex",
+      "pageBoxes": [
+        {
+          "crop": [0.0, 0.0, 595.276, 841.89],
+          "media": [0.0, 0.0, 595.276, 841.89],
+          "rotate": 0
+        },
+        {
+          "crop": [0.0, 0.0, 595.276, 841.89],
+          "media": [0.0, 0.0, 595.276, 841.89],
+          "rotate": 0
+        }
+      ],
+      "pdf": "alternatives.pdf",
+      "probes": [],
+      "queries": [
+        {
+          "edit": "alternatives-edit-MARKZETA.txt",
+          "editAt": {
+            "page": 1,
+            "x": 297.638,
+            "y": 768.39
+          },
+          "line": 8,
+          "marker": "MARKZETA",
+          "path": "alternatives.tex",
+          "view": "alternatives-view-MARKZETA.txt"
+        }
+      ],
+      "snapshotRoot": "/private/var/folders/ql/rq5lk03j1kd57q492r6z8d_r0000gn/T/.tmpwpERRQ/cache/projects/0d6b8f4e-2c1a-4f3b-9e5d-7a8b9c0d1e2f/main/alternatives-abc0f82965a824d967849471/src",
+      "synctex": "alternatives.synctex.gz"
+    }
+  ]
+}

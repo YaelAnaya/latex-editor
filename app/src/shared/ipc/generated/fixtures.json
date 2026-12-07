@@ -262,7 +262,10 @@
     "artifact_get",
     "artifact_read_pdf",
     "artifact_ack",
-    "build_logs"
+    "build_logs",
+    "sync_forward",
+    "sync_inverse",
+    "artifact_page_boxes"
   ],
   "createProjectInput": {
     "bibliography": true,
@@ -499,6 +502,123 @@
   },
   "settingsPatch": {
     "theme": "light"
+  },
+  "sync": {
+    "boxes": [
+      {
+        "height": 8.855677,
+        "page": 1,
+        "width": 453.543304,
+        "x": 70.866135,
+        "y": 763.962316
+      },
+      {
+        "height": 0.0,
+        "page": 2,
+        "width": 453.543304,
+        "x": 70.866135,
+        "y": 73.910276
+      }
+    ],
+    "forwardInput": {
+      "artifactId": "a2",
+      "line": 4,
+      "path": "capítulos/sección.tex",
+      "projectId": "4b0c4c1e-8f4e-4d38-9d43-1f7a1a2b3c4d"
+    },
+    "forwardInputColumn": {
+      "artifactId": "a2",
+      "column": 3,
+      "line": 8,
+      "path": "main.tex",
+      "projectId": "4b0c4c1e-8f4e-4d38-9d43-1f7a1a2b3c4d"
+    },
+    "inverseInput": {
+      "artifactId": "a2",
+      "page": 1,
+      "projectId": "4b0c4c1e-8f4e-4d38-9d43-1f7a1a2b3c4d",
+      "x": 297.637,
+      "y": 362.856
+    },
+    "locations": [
+      {
+        "column": null,
+        "line": 4,
+        "path": "capítulos/sección.tex"
+      },
+      {
+        "column": 7,
+        "line": 12,
+        "path": "main.tex"
+      }
+    ],
+    "notInBuildError": {
+      "code": "STALE_VERSION",
+      "details": {
+        "path": "chapters/new.tex",
+        "reason": "notInBuild"
+      },
+      "messageKey": "sync.notInBuild",
+      "retryable": false
+    },
+    "pageBoxes": [
+      {
+        "crop": [
+          40.0,
+          60.0,
+          530.0,
+          800.0
+        ],
+        "media": [
+          0.0,
+          0.0,
+          595.276,
+          841.89
+        ],
+        "rotate": 90
+      },
+      {
+        "crop": [
+          0.0,
+          0.0,
+          612.0,
+          792.0
+        ],
+        "media": [
+          0.0,
+          0.0,
+          612.0,
+          792.0
+        ],
+        "rotate": 0
+      }
+    ],
+    "pageBoxesInput": {
+      "artifactId": "a2",
+      "projectId": "4b0c4c1e-8f4e-4d38-9d43-1f7a1a2b3c4d"
+    },
+    "staleError": {
+      "code": "STALE_VERSION",
+      "details": {
+        "path": "chapters/method.tex",
+        "reason": "diskChanged"
+      },
+      "messageKey": "sync.stale",
+      "retryable": false
+    },
+    "toolMissingError": {
+      "code": "TOOL_MISSING",
+      "details": {
+        "tool": "synctex"
+      },
+      "messageKey": "sync.toolMissing",
+      "retryable": false
+    },
+    "unavailableError": {
+      "code": "SYNC_UNAVAILABLE",
+      "messageKey": "sync.noFile",
+      "retryable": false
+    }
   },
   "toolchainReport": {
     "source": "default",

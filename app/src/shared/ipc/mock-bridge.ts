@@ -23,6 +23,7 @@ import type { ToolchainReport } from "./generated/ToolchainReport";
 import type { WorkspaceState } from "./generated/WorkspaceState";
 import { createMockArtifacts } from "./mock-artifacts";
 import { followLog, type MockCompile, type MockLog, mockCompile, mockLog, writeStep } from "./mock-build";
+import { createMockSync } from "./mock-sync";
 import { isSettings } from "./validate";
 
 export type Handlers = { [C in Command]: (args: Args<C>) => Result<C> | Promise<Result<C>> };
@@ -224,8 +225,15 @@ export function defaultHandlers(): Handlers {
     generation: () => generation,
     emit: (event, env) => mockEmit(event, env),
     text: (path) => contents.get(path),
+    files: () => contents.entries(),
     mainDocument: (id) => projects.get(id)?.main ?? null,
     rejected: (buildId) => build.rejected(buildId),
+  });
+  // M5-03: SyncTeX forward/inverse and page boxes (see mock-sync.ts).
+  const sync = createMockSync({
+    open: () => open,
+    text: (path) => contents.get(path),
+    artifact: (projectId, artifactId) => artifacts.find(projectId, artifactId),
   });
   type Plan = { trigger: BuildTrigger; main: string; engine: Engine };
   const build = (() => {
@@ -501,6 +509,7 @@ export function defaultHandlers(): Handlers {
   };
   return {
     ...artifacts.handlers,
+    ...sync.handlers,
     build_request: requestBuild,
     build_cancel: ({ input }) => {
       needOpen(input.projectId);

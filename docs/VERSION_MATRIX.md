@@ -36,7 +36,8 @@ Pinned versions validated by the M0 spikes (#2–#6) and used by the product fro
 | tauri / tauri-build | 2.11.6 / 2.6.3 (CLI 2.13.0) | M0-01…05 | |
 | tauri-plugin-single-instance | 2.5.x | M0-05 | must be the first plugin |
 | cap-std / cap-fs-ext | 4.0.3 | M0-05 | ProjectFs |
-| lopdf | 0.48 | M0-04 | MediaBox/CropBox/Rotate |
+| lopdf | 0.47.0 (`default-features = false`) | M0-04 (0.48), M5-03 | MediaBox/CropBox/Rotate for `artifact_page_boxes`; in the app since M5-03. 0.47.0 (2026-11-04) instead of the spike's 0.48.0, which was published on 2026-12-04 and was under the two-week release age when added; same API for what is used. Brings 21 crates new to the tree, each checked ≥ two weeks old; `rangemap` held at 1.8.0 (1.9.0 is from 2026-11-24) |
+| flate2 | 1.1.11 | M5-03 | Reads the `Input:` names of a `.synctex.gz` (already in the tree through lopdf and Tauri; 2026-11-06) |
 | vscode-languageserver-protocol / vscode-jsonrpc / -types | 3.18.5 / 10.0.0 / 3.18.5 | M3-02 | Type-only dependencies of lsp-client; held to two-week-old releases by the pnpm policy below |
 | url | 2.5.9 | M3-01 | `file:` URIs for the LSP bridge (already in the tree through Tauri) |
 | notify | 8.2.2 | M2-05 | Project watcher (FSEvents on macOS, inotify on Linux, ReadDirectoryChangesW on Windows); 9.0.0 skipped: two weeks old and a new major |
@@ -49,4 +50,4 @@ Pinned versions validated by the M0 spikes (#2–#6) and used by the product fro
 | TexLab (sidecar, GPL-3.0, ADR-0013) | 5.26.0 (`45c3ced`) | M0-02, M3-01 | SHA-256 pinned per target; `scripts/fetch-texlab.sh` puts it in `src-tauri/binaries/` (Tauri `externalBin`) |
 | TeX Live | 2026 (MacTeX 2026.0324) | M0-03, M4-03 | latexmk 4.88, pdfTeX 1.40.29, XeTeX 0.999998, LuaHBTeX 1.24.0; the runner's real-TeX tests (`crates/infrastructure/tests/latexmk_real.rs`) run against it locally and skip without TeX (CI) |
 | biber | 2.21 | M0-03 | universal binary broken on macOS 27 `lipo`: detected as invalid (M0-05); a Build that needs it fails with `TOOL_FAILED` naming `biber` (M4-03) |
-| SyncTeX CLI | 1.5 | M0-04 | |
+| SyncTeX CLI | 1.5 | M0-04, M5-03 | "SyncTeX command line utility, version 1.5" (usage banner: client 1.21), TeX Live 2026; it has no `--version` flag, so detection probes `synctex help`. Run by `sync_forward`/`sync_inverse` (M5-03); the real-TeX tests (`crates/infrastructure/tests/synctex_real.rs`) and the recorded outputs (`tests/fixtures/synctex-geometry/recorded/`) use it |

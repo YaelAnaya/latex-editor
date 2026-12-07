@@ -40,6 +40,16 @@ export const en = {
   "artifact.notFound": "That PDF is no longer available.",
   "artifact.notCandidate": "A newer build replaced that PDF.",
   "artifact.invalid": "The PDF changed after the build, so it wasn't used. The last valid PDF is kept.",
+  // M5-03: SyncTeX errors (the backend's message keys)
+  "sync.stale": "This location belongs to a different revision of the file. Save and build to sync again.",
+  "sync.notInBuild": "“{path}” isn't part of the build this PDF came from.",
+  "sync.noFile": "This PDF has no SyncTeX data, so source and PDF can't be linked.",
+  "sync.toolMissing": "We couldn't find {tool}, so source and PDF can't be linked. Check the TeX tools.",
+  "sync.failed": "{tool} couldn't answer. Try again.",
+  "sync.timeout": "{tool} took too long to answer. Try again.",
+  "sync.unsafePath": "That file's name can't be passed to SyncTeX.",
+  "sync.unsafeCachePath":
+    "The app's cache folder has a path SyncTeX can't be given, so source and PDF can't be linked.",
   "bottom.label": "Bottom panel",
   "bottom.problems": "Problems",
   "bottom.buildLog": "Build log",
@@ -415,6 +425,16 @@ export const es: Record<MessageKey, string> = {
   "artifact.notFound": "Ese PDF ya no está disponible.",
   "artifact.notCandidate": "Una compilación más reciente reemplazó ese PDF.",
   "artifact.invalid": "El PDF cambió después de la compilación y no se usó. Se conserva el último PDF válido.",
+  "sync.stale": "Esta ubicación corresponde a otra revisión del archivo. Guarda y compila para volver a sincronizar.",
+  "sync.notInBuild": "«{path}» no forma parte de la compilación de la que salió este PDF.",
+  "sync.noFile": "Este PDF no tiene datos de SyncTeX, así que no se puede enlazar el código con el PDF.",
+  "sync.toolMissing":
+    "No encontramos {tool}, así que no se puede enlazar el código con el PDF. Revisa las herramientas de TeX.",
+  "sync.failed": "{tool} no pudo responder. Vuelve a intentarlo.",
+  "sync.timeout": "{tool} tardó demasiado en responder. Vuelve a intentarlo.",
+  "sync.unsafePath": "El nombre de ese archivo no se puede pasar a SyncTeX.",
+  "sync.unsafeCachePath":
+    "La carpeta de caché de la aplicación tiene una ruta que no se puede pasar a SyncTeX, así que no se puede enlazar el código con el PDF.",
   "bottom.label": "Panel inferior",
   "bottom.problems": "Problemas",
   "bottom.buildLog": "Registro de compilación",

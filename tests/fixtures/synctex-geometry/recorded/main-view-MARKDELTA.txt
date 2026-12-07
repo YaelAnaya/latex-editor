@@ -1,0 +1,15 @@
+This is SyncTeX command line utility, version 1.5
+SyncTeX result begin
+Output:/var/folders/ql/rq5lk03j1kd57q492r6z8d_r0000gn/T/.tmpwpERRQ/cache/projects/0d6b8f4e-2c1a-4f3b-9e5d-7a8b9c0d1e2f/artifacts/efcac8a1-c05b-41a3-852a-5b2782da26a4/main.pdf
+Page:2
+x:138.101181
+y:80.828773
+h:70.866135
+v:82.765480
+W:453.543304
+H:8.798183
+before:
+offset:-1
+middle:
+after:
+SyncTeX result end

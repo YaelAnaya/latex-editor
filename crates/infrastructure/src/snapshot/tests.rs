@@ -915,3 +915,32 @@ fn discarding_a_manifest_keeps_an_artifact() {
     // M4-05: an Artifact keeps its manifest (Stale and SyncTeX need it).
     assert!(artifacts.join("b2/manifest.json").exists());
 }
+
+#[test]
+fn a_failed_stale_scan_keeps_the_previous_scans_hashes() {
+    let env = Env::new();
+    let small =
+        SnapshotStore::new(env.tmp.path().join("cache2"), Arc::default()).with_limits(Limits {
+            max_files: 2,
+            max_bytes: 1 << 20,
+        });
+    let root = env.project("p");
+    write(&root, "main.tex", "m");
+    write(&root, "a.tex", "a");
+    let first = small.entries(&pid(), &root).unwrap();
+    assert_eq!(first.len(), 2);
+    let kept = |s: &SnapshotStore| {
+        s.scans
+            .lock()
+            .unwrap()
+            .get(pid().as_str())
+            .map(|(scanned, _)| scanned.len())
+    };
+    assert_eq!(kept(&small), Some(2));
+    // Over the limit: the scan fails, the previous one stays for the next.
+    write(&root, "b.tex", "b");
+    assert!(small.entries(&pid(), &root).is_err());
+    assert_eq!(kept(&small), Some(2), "the previous scan was kept");
+    std::fs::remove_file(root.join("b.tex")).unwrap();
+    assert_eq!(small.entries(&pid(), &root).unwrap(), first);
+}

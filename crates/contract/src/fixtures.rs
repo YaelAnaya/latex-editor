@@ -31,6 +31,7 @@ use crate::session::{
     SessionState, SessionTab,
 };
 use crate::settings::{LanguagePreference, Settings, SettingsPatch, ThemePreference};
+use crate::sync::{PageBoxes, SyncBox, SyncForwardInput, SyncInverseInput, SyncLocation};
 use crate::system::{AppInfo, CspViolation};
 use crate::toolchain::{
     TexbinSource, ToolStateKind, ToolStatus, ToolchainReport, ToolchainSetPath,
@@ -139,6 +140,38 @@ fn round_trips_and_writes_fixtures() {
         .is_err(),
         "the verdict is valid or invalid"
     );
+    assert!(
+        serde_json::from_str::<SyncForwardInput>(
+            r#"{"projectId": "p", "artifactId": "a", "path": "a.tex", "line": 1, "hash": "ab"}"#
+        )
+        .is_err(),
+        "no buffer or file hash crosses IPC"
+    );
+    assert!(
+        serde_json::from_str::<SyncForwardInput>(
+            r#"{"projectId": "p", "artifactId": "a", "path": "a.tex", "line": -1}"#
+        )
+        .is_err(),
+        "lines are unsigned"
+    );
+    assert_eq!(
+        serde_json::to_value(SyncForwardInput {
+            project_id: "p".into(),
+            artifact_id: "a".into(),
+            path: "a.tex".into(),
+            line: 1,
+            column: None,
+        })
+        .unwrap(),
+        serde_json::json!({ "projectId": "p", "artifactId": "a", "path": "a.tex", "line": 1 }),
+        "an absent column is omitted"
+    );
+    assert!(
+        serde_json::from_str::<SyncInverseInput>(
+            r#"{"projectId": "p", "artifactId": "a", "page": 1, "x": 1, "y": 2, "buffers": {}}"#
+        )
+        .is_err()
+    );
 
     // Round trips: what Rust writes, Rust reads back unchanged.
     let json = serde_json::to_value(&error).unwrap();
@@ -236,6 +269,34 @@ fn round_trips_and_writes_fixtures() {
             "getInput": ArtifactGetInput { project_id: "4b0c4c1e-8f4e-4d38-9d43-1f7a1a2b3c4d".into(), artifact_id: "a2".into() },
             "readInput": ArtifactReadInput { project_id: "4b0c4c1e-8f4e-4d38-9d43-1f7a1a2b3c4d".into(), artifact_id: "a2".into(), begin: 0, end: 65536 },
             "ack": ArtifactAck { project_id: "4b0c4c1e-8f4e-4d38-9d43-1f7a1a2b3c4d".into(), artifact_id: "a2".into(), verdict: ArtifactVerdict::Invalid },
+        },
+        // M5-03: SyncTeX forward/inverse and page boxes (SyncTeX space, D6).
+        "sync": {
+            "forwardInput": SyncForwardInput { project_id: "4b0c4c1e-8f4e-4d38-9d43-1f7a1a2b3c4d".into(), artifact_id: "a2".into(), path: "capítulos/sección.tex".into(), line: 4, column: None },
+            "forwardInputColumn": SyncForwardInput { project_id: "4b0c4c1e-8f4e-4d38-9d43-1f7a1a2b3c4d".into(), artifact_id: "a2".into(), path: "main.tex".into(), line: 8, column: Some(3) },
+            "boxes": [
+                SyncBox { page: 1, x: 70.866135, y: 763.962316, width: 453.543304, height: 8.855677 },
+                SyncBox { page: 2, x: 70.866135, y: 73.910276, width: 453.543304, height: 0.0 },
+            ],
+            "inverseInput": SyncInverseInput { project_id: "4b0c4c1e-8f4e-4d38-9d43-1f7a1a2b3c4d".into(), artifact_id: "a2".into(), page: 1, x: 297.637, y: 362.856 },
+            "locations": [
+                SyncLocation { path: "capítulos/sección.tex".into(), line: 4, column: None },
+                SyncLocation { path: "main.tex".into(), line: 12, column: Some(7) },
+            ],
+            "pageBoxesInput": ArtifactGetInput { project_id: "4b0c4c1e-8f4e-4d38-9d43-1f7a1a2b3c4d".into(), artifact_id: "a2".into() },
+            "pageBoxes": [
+                PageBoxes { media: [0.0, 0.0, 595.276, 841.89], crop: [40.0, 60.0, 530.0, 800.0], rotate: 90 },
+                PageBoxes { media: [0.0, 0.0, 612.0, 792.0], crop: [0.0, 0.0, 612.0, 792.0], rotate: 0 },
+            ],
+            "staleError": AppError::new(ErrorCode::StaleVersion, "sync.stale")
+                .detail("path", DetailValue::Text("chapters/method.tex".into()))
+                .detail("reason", DetailValue::Text("diskChanged".into())),
+            "notInBuildError": AppError::new(ErrorCode::StaleVersion, "sync.notInBuild")
+                .detail("path", DetailValue::Text("chapters/new.tex".into()))
+                .detail("reason", DetailValue::Text("notInBuild".into())),
+            "unavailableError": AppError::new(ErrorCode::SyncUnavailable, "sync.noFile"),
+            "toolMissingError": AppError::new(ErrorCode::ToolMissing, "sync.toolMissing")
+                .detail("tool", DetailValue::Text("synctex".into())),
         },
         "workspaceState": WorkspaceState {
             project: ProjectSummary { id: "4b0c4c1e-8f4e-4d38-9d43-1f7a1a2b3c4d".into(), display_name: "Tésis".into(), root_path: "/Users/me/Tésis".into(), last_opened_at: "2026-12-05T10:00:00Z".into(), trusted: false, missing: false, recovery_drafts: 2 },
@@ -484,6 +545,22 @@ fn command_inputs_have_no_process_fields() {
             project_id: "p".into(),
             artifact_id: "a".into(),
             verdict: ArtifactVerdict::Valid,
+        })
+        .unwrap(),
+        serde_json::to_value(SyncForwardInput {
+            project_id: "p".into(),
+            artifact_id: "a".into(),
+            path: "a.tex".into(),
+            line: 1,
+            column: Some(1),
+        })
+        .unwrap(),
+        serde_json::to_value(SyncInverseInput {
+            project_id: "p".into(),
+            artifact_id: "a".into(),
+            page: 1,
+            x: 0.0,
+            y: 0.0,
         })
         .unwrap(),
         serde_json::to_value(SessionState {

@@ -232,6 +232,17 @@ pub(crate) fn service_for(
         .map(|s| s.service.clone())
 }
 
+/// The absolute path of `tool` in the current TeX bin directory if the last
+/// detection of that directory judged it ready (with no detection of it, if
+/// it is there); `None` when missing or invalid. Nothing is run (M5-03: `synctex`).
+pub(crate) fn ready_tool(state: &AppState, tool: &str) -> Option<PathBuf> {
+    let r = Readiness::of(state);
+    match r.state(tool) {
+        ToolState::Ready { .. } => r.texbin().map(|d| d.join(tool)),
+        _ => None,
+    }
+}
+
 /// latexmk and the engines are judged by the last detection of the same TeX
 /// bin directory, or else by the executable being there. Nothing is run.
 struct Readiness {

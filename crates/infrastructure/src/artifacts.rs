@@ -25,6 +25,7 @@ use application::artifact::{
 };
 use application::error::AppErrorKind;
 use application::ports::{BuildJob, BuildManifest, Cancel, Clock, IdGenerator, PreparedSnapshot};
+use application::synctex::{LocatedArtifact, SyncTexFiles};
 use cap_fs_ext::{DirExt, FollowSymlinks, OpenOptionsFollowExt};
 use cap_std::fs::{Dir, File, OpenOptions};
 use domain::ids::ProjectId;
@@ -446,6 +447,213 @@ impl ArtifactFiles for ArtifactStore {
     }
 }
 
+/// The largest PDF whose page boxes are read (`artifact_page_boxes`); the
+/// viewer opens at most 100 MiB (TRD §6).
+pub const MAX_PAGE_BOX_PDF: u64 = 100 * 1024 * 1024;
+/// Bounds on reading a SyncTeX file's `Input:` names: decompressed bytes
+/// (past it the names are not used at all), bytes per line (a longer line is
+/// skipped, never buffered), names.
+pub const MAX_SYNCTEX_BYTES: u64 = 64 * 1024 * 1024;
+pub const MAX_SYNCTEX_LINE: usize = 4096;
+const MAX_INPUTS: usize = 100_000;
+
+/// A missing file of an Artifact means the Artifact is gone.
+fn gone_or(operation: &'static str) -> impl Fn(std::io::Error) -> AppErrorKind {
+    move |e| match e.kind() {
+        std::io::ErrorKind::NotFound => AppErrorKind::NotFound { what: "artifact" },
+        _ => io_kind(operation)(e),
+    }
+}
+
+impl ArtifactStore {
+    /// The whole PDF of an Artifact (page boxes), through its recorded key,
+    /// with the recorded length. Blocking.
+    pub fn read_whole_pdf(&self, a: &ArtifactRecord) -> Result<Vec<u8>, AppErrorKind> {
+        if a.byte_length > MAX_PAGE_BOX_PDF {
+            return Err(AppErrorKind::InvalidArgument {
+                field: "artifactId",
+                reason: format!("the PDF is larger than {MAX_PAGE_BOX_PDF} bytes"),
+            });
+        }
+        let changed = || AppErrorKind::Io {
+            operation: "read Artifact",
+            message: "the Artifact changed on disk".into(),
+        };
+        let f = self
+            .open_key(a, &a.pdf_key)
+            .map_err(gone_or("open Artifact"))?;
+        if f.metadata().map_err(io_kind("open Artifact"))?.len() != a.byte_length {
+            return Err(changed());
+        }
+        // Never more than the recorded length (plus one byte to see growth).
+        let mut buf = Vec::with_capacity(usize::try_from(a.byte_length).unwrap_or(0));
+        f.take(a.byte_length + 1)
+            .read_to_end(&mut buf)
+            .map_err(io_kind("read Artifact"))?;
+        if buf.len() as u64 != a.byte_length {
+            return Err(changed());
+        }
+        Ok(buf)
+    }
+
+    /// The absolute path of a file of the Artifact's own directory, named by
+    /// one of its keys, once it is checked to be a regular file reached
+    /// without links.
+    fn located(&self, a: &ArtifactRecord, key: &str) -> Result<PathBuf, FileCheck> {
+        self.probe(a, key)?;
+        let name = key_name(key, &a.build_id).ok_or(FileCheck::Changed)?;
+        let dir = self
+            .cache
+            .artifact_dir(&a.project_id, &a.build_id)
+            .map_err(|_| FileCheck::Changed)?;
+        Ok(dir.join(name))
+    }
+}
+
+/// SyncTeX's view of an Artifact (M5-03): the files the CLI is given, the
+/// snapshot root TeX's names start with, the names TeX recorded.
+impl SyncTexFiles for ArtifactStore {
+    fn locate(&self, a: &ArtifactRecord) -> Result<LocatedArtifact, AppErrorKind> {
+        let fail = |what: &'static str| {
+            move |c: FileCheck| match c {
+                FileCheck::Gone if what == "synctex" => AppErrorKind::NotFound { what },
+                // The PDF (or the Artifact's directory) is gone: so is the Artifact.
+                FileCheck::Gone => AppErrorKind::NotFound { what: "artifact" },
+                c => AppErrorKind::Io {
+                    operation: "locate Artifact",
+                    message: format!("{what}: {c:?}"),
+                },
+            }
+        };
+        let pdf = self.located(a, &a.pdf_key).map_err(fail("pdf"))?;
+        let key = a
+            .synctex_key
+            .as_deref()
+            .ok_or(AppErrorKind::NotFound { what: "synctex" })?;
+        let synctex = self.located(a, key).map_err(fail("synctex"))?;
+        // The CLI finds the SyncTeX file next to the PDF by its stem.
+        let stem = pdf.file_stem().and_then(|s| s.to_str()).unwrap_or_default();
+        let name = synctex
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or_default();
+        if stem.is_empty()
+            || (name != format!("{stem}.synctex.gz") && name != format!("{stem}.synctex"))
+        {
+            return Err(AppErrorKind::Io {
+                operation: "locate Artifact",
+                message: "the SyncTeX file does not belong to the PDF".into(),
+            });
+        }
+        let dir = pdf
+            .parent()
+            .filter(|d| d.is_absolute())
+            .ok_or_else(|| AppErrorKind::Internal {
+                message: "the cache directory is not absolute".into(),
+            })?
+            .to_path_buf();
+        Ok(LocatedArtifact { dir, pdf })
+    }
+
+    fn snapshot_roots(&self, m: &BuildManifest) -> Result<Vec<PathBuf>, AppErrorKind> {
+        let main = self.cache.main_dir(&m.project_id, &m.main_key)?;
+        if m.snapshot_root_key != format!("main/{}/src", m.main_key) {
+            return Err(AppErrorKind::Io {
+                operation: "read manifest",
+                message: "unexpected snapshotRootKey".into(),
+            });
+        }
+        let mut roots = vec![main.join("src")];
+        // TeX records its working directory as the system resolves it
+        // (`/private/var/…` for `/var/…` on macOS).
+        if let Ok(p) = self.cache.project_dir(&m.project_id).canonicalize() {
+            roots.push(p.join("main").join(&m.main_key).join("src"));
+        }
+        roots.dedup();
+        Ok(roots)
+    }
+
+    /// `Input:<tag>:<name>` lines anywhere in the file (TeX writes one when
+    /// it opens a file, also after `Content:`), in order and once each. The
+    /// decompressed size is capped ([`MAX_SYNCTEX_BYTES`]: past it this
+    /// fails, and the caller falls back to snapshot paths) and a line longer
+    /// than [`MAX_SYNCTEX_LINE`] is skipped without being buffered.
+    fn inputs(&self, a: &ArtifactRecord) -> Result<Vec<String>, AppErrorKind> {
+        use std::io::BufRead;
+        let key = a
+            .synctex_key
+            .as_deref()
+            .ok_or(AppErrorKind::NotFound { what: "synctex" })?;
+        let f = self.open_key(a, key).map_err(gone_or("open SyncTeX"))?;
+        let raw: Box<dyn Read> = if key.ends_with(".gz") {
+            Box::new(flate2::read::MultiGzDecoder::new(f))
+        } else {
+            Box::new(f)
+        };
+        let mut r = std::io::BufReader::new(raw);
+        let mut out: Vec<String> = Vec::new();
+        let mut seen: HashSet<String> = HashSet::new();
+        let mut line: Vec<u8> = Vec::with_capacity(256);
+        let mut too_long = false;
+        let mut total = 0u64;
+        let mut take = |line: &[u8], out: &mut Vec<String>| {
+            let Some(rest) = line.strip_prefix(b"Input:") else {
+                return;
+            };
+            let Some(colon) = rest.iter().position(|b| *b == b':') else {
+                return;
+            };
+            let name = &rest[colon + 1..];
+            let name = name.strip_suffix(b"\n").unwrap_or(name);
+            let name = name.strip_suffix(b"\r").unwrap_or(name);
+            if let Ok(s) = std::str::from_utf8(name)
+                && !s.is_empty()
+                && out.len() < MAX_INPUTS
+                && seen.insert(s.to_owned())
+            {
+                out.push(s.to_owned());
+            }
+        };
+        loop {
+            let buf = r.fill_buf().map_err(io_kind("read SyncTeX"))?;
+            if buf.is_empty() {
+                if !too_long {
+                    take(&line, &mut out);
+                }
+                break;
+            }
+            let (n, ends) = match buf.iter().position(|b| *b == b'\n') {
+                Some(i) => (i + 1, true),
+                None => (buf.len(), false),
+            };
+            total += n as u64;
+            if total > MAX_SYNCTEX_BYTES {
+                return Err(AppErrorKind::Io {
+                    operation: "read SyncTeX",
+                    message: format!("more than {MAX_SYNCTEX_BYTES} bytes decompressed"),
+                });
+            }
+            if !too_long {
+                if line.len() + n > MAX_SYNCTEX_LINE {
+                    too_long = true;
+                    line.clear();
+                } else {
+                    line.extend_from_slice(&buf[..n]);
+                }
+            }
+            r.consume(n);
+            if ends {
+                if !too_long {
+                    take(&line, &mut out);
+                }
+                line.clear();
+                too_long = false;
+            }
+        }
+        Ok(out)
+    }
+}
+
 /// The Artifact lifecycle as the app wires it: files, rows, the Project
 /// scanner (Stale) and the cache sweep.
 pub struct Artifacts {
@@ -494,6 +702,11 @@ impl Artifacts {
 
     pub fn files(&self) -> &ArtifactStore {
         &self.files
+    }
+
+    /// The Project scanner behind Stale (SyncTeX's per-file guard uses it too).
+    pub fn scanner(&self) -> &dyn ProjectScanner {
+        self.scanner.as_ref()
     }
 
     pub fn repo(&self) -> &dyn ArtifactRepository {

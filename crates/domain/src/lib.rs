@@ -11,6 +11,7 @@ pub mod pdf;
 pub mod product;
 pub mod project;
 pub mod settings;
+pub mod synctex;
 pub mod template;
 pub mod toolchain;
 pub mod trust;

@@ -1322,18 +1322,31 @@ impl ProjectScanner for SnapshotStore {
         let known: HashMap<&str, &Scanned> =
             previous.iter().map(|s| (s.path.as_str(), s)).collect();
         let mut skipped = 0;
-        let scanned = self
-            .scan(
-                fs.root_dir(),
-                exclude.as_deref(),
-                &Cancel::default(),
-                Some((&known, previous_start)),
-                &mut skipped,
-            )
-            .map_err(|s| match s {
-                Stop::Fail(e) => fail(e),
-                Stop::Changed(path) => fail(SnapshotError::SourceChanged { path }),
-            })?;
+        let result = self.scan(
+            fs.root_dir(),
+            exclude.as_deref(),
+            &Cancel::default(),
+            Some((&known, previous_start)),
+            &mut skipped,
+        );
+        drop(known);
+        let scanned = match result {
+            Ok(s) => s,
+            Err(stop) => {
+                // A failed scan keeps the previous one's hashes (unless a
+                // newer scan stored its own meanwhile).
+                self.scans
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner())
+                    .entry(project.as_str().to_owned())
+                    .or_insert((previous, previous_start));
+                return Err(match stop {
+                    Stop::Fail(e) => fail(e),
+                    // Only the snapshot's verify pass reports this; a scan alone can't.
+                    Stop::Changed(path) => fail(SnapshotError::SourceChanged { path }),
+                });
+            }
+        };
         let entries = scanned
             .iter()
             .map(|s| ManifestEntry {
