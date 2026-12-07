@@ -109,6 +109,24 @@ export const ipc = {
    */
   buildLogs: (input: BuildLogsInput, onChunk: (chunk: LogChunk) => void) =>
     call("build_logs", { input, onChunk: bridge.channel<LogChunk>(onChunk) }),
+  /**
+   * SyncTeX forward search (M5-03): the boxes of one-based `line` of `path` in
+   * an Artifact's PDF, best first, in SyncTeX space (points from the MediaBox's
+   * top-left, y down). Empty when there is nothing there. Refuse a dirty buffer
+   * (or one whose `diskHash` differs from the compiled hash) before calling:
+   * the backend checks the disk only (`STALE_VERSION`). `column` is ignored.
+   */
+  syncForward: (projectId: string, artifactId: string, path: string, line: number, column?: number) =>
+    call("sync_forward", {
+      input:
+        column === undefined ? { projectId, artifactId, path, line } : { projectId, artifactId, path, line, column },
+    }),
+  /** SyncTeX inverse search (M5-03): Project lines at a point (one-based page, SyncTeX space), best first. */
+  syncInverse: (projectId: string, artifactId: string, page: number, x: number, y: number) =>
+    call("sync_inverse", { input: { projectId, artifactId, page, x, y } }),
+  /** `{ media, crop, rotate }` per page of an Artifact's PDF (M5-03), for the SyncTeX ↔ PDF.js transform. */
+  artifactPageBoxes: (projectId: string, artifactId: string) =>
+    call("artifact_page_boxes", { input: { projectId, artifactId } }),
 };
 
 /** Build diagnostics stream (contract `DIAGNOSTICS_EVENT`, M4-04). */
@@ -189,6 +207,7 @@ export type { LogCursor } from "./generated/LogCursor";
 export type { LspConnection } from "./generated/LspConnection";
 export type { LspStateKind } from "./generated/LspStateKind";
 export type { LspStatus } from "./generated/LspStatus";
+export type { PageBoxes } from "./generated/PageBoxes";
 export type { ProjectSettings } from "./generated/ProjectSettings";
 export type { ProjectSettingsPatch } from "./generated/ProjectSettingsPatch";
 export type { ProjectSummary } from "./generated/ProjectSummary";
@@ -201,6 +220,8 @@ export type { SessionState } from "./generated/SessionState";
 export type { SessionTab } from "./generated/SessionTab";
 export type { Settings } from "./generated/Settings";
 export type { SettingsPatch } from "./generated/SettingsPatch";
+export type { SyncBox } from "./generated/SyncBox";
+export type { SyncLocation } from "./generated/SyncLocation";
 export type { ThemePreference } from "./generated/ThemePreference";
 export type { ToolchainReport } from "./generated/ToolchainReport";
 export type { ToolStatus } from "./generated/ToolStatus";

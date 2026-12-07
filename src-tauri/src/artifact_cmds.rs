@@ -69,7 +69,7 @@ impl ArtifactState {
     }
 
     /// Waits until the startup re-validation has ended.
-    async fn recovered(&self) {
+    pub(crate) async fn recovered(&self) {
         let mut rx = self.recovered.subscribe();
         let _ = rx.wait_for(|done| *done).await;
     }
@@ -85,7 +85,7 @@ impl ArtifactState {
         n
     }
 
-    fn opened(&self, project: &ProjectId, build_id: &str) {
+    pub(crate) fn opened(&self, project: &ProjectId, build_id: &str) {
         self.open
             .lock()
             .unwrap_or_else(|p| p.into_inner())

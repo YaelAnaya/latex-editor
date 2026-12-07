@@ -1,0 +1,9 @@
+This is SyncTeX command line utility, version 1.5
+SyncTeX result begin
+Output:/var/folders/ql/rq5lk03j1kd57q492r6z8d_r0000gn/T/.tmpwpERRQ/cache/projects/0d6b8f4e-2c1a-4f3b-9e5d-7a8b9c0d1e2f/artifacts/a843519a-7544-47fa-abc1-8713b8bbc19c/cropped.pdf
+Input:/private/var/folders/ql/rq5lk03j1kd57q492r6z8d_r0000gn/T/.tmpwpERRQ/cache/projects/0d6b8f4e-2c1a-4f3b-9e5d-7a8b9c0d1e2f/main/cropped-ed7007c0bd5eb09ff2c5d00b/src/./cropped.tex
+Line:10
+Column:-1
+Offset:0
+Context:
+SyncTeX result end

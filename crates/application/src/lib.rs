@@ -8,6 +8,7 @@ pub mod error;
 pub mod latexmk;
 pub mod ports;
 pub mod settings;
+pub mod synctex;
 pub mod toolchain;
 pub mod trust;
 pub mod workspace;

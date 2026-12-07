@@ -1061,3 +1061,302 @@ async fn the_sweep_waits_for_the_operation_lock_and_never_takes_a_manifest_of_an
         assert_eq!(rx.recv_timeout(Duration::from_secs(5)), Ok(true));
     });
 }
+
+/// Writes a gzipped SyncTeX file with these lines in the Artifact directory.
+fn write_synctex(path: &Path, lines: &[&[u8]]) {
+    use std::io::Write as _;
+    let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+    for l in lines {
+        gz.write_all(l).unwrap();
+        gz.write_all(b"\n").unwrap();
+    }
+    std::fs::write(path, gz.finish().unwrap()).unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn synctex_gets_only_the_artifacts_own_files_reached_without_links() {
+    let h = H::new();
+    let a = h.good("main.tex").await;
+    let files = h.artifacts.files();
+    let dir = h.artifact_dir(&a.build_id);
+    let located = files.locate(&a).unwrap();
+    assert_eq!(located.dir, dir);
+    assert_eq!(located.pdf, dir.join("main.pdf"));
+    assert!(located.pdf.is_absolute());
+
+    // Keys that name anything but a file directly in the Artifact's own
+    // directory are refused, whatever is on disk there.
+    let other = h.good("other.tex").await;
+    for (pdf_key, synctex_key) in [
+        (
+            format!("artifacts/{}/other.pdf", other.build_id),
+            a.synctex_key.clone(),
+        ),
+        ("artifacts/../main.pdf".to_owned(), a.synctex_key.clone()),
+        (
+            format!("artifacts/{}/../{}/main.pdf", a.build_id, a.build_id),
+            a.synctex_key.clone(),
+        ),
+        (
+            format!("artifacts/{}/sub/main.pdf", a.build_id),
+            a.synctex_key.clone(),
+        ),
+        (
+            format!("/abs/artifacts/{}/main.pdf", a.build_id),
+            a.synctex_key.clone(),
+        ),
+        (
+            a.pdf_key.clone(),
+            Some(format!("artifacts/{}/other.synctex.gz", other.build_id)),
+        ),
+        (a.pdf_key.clone(), Some("main.synctex.gz".into())),
+    ] {
+        let tampered = ArtifactRecord {
+            pdf_key: pdf_key.clone(),
+            synctex_key: synctex_key.clone(),
+            ..a.clone()
+        };
+        assert!(
+            files.locate(&tampered).is_err(),
+            "{pdf_key} / {synctex_key:?}"
+        );
+    }
+    // The SyncTeX file must be the PDF's (the CLI finds it by the PDF's stem).
+    std::fs::copy(dir.join("main.synctex.gz"), dir.join("x.synctex.gz")).unwrap();
+    let mismatched = ArtifactRecord {
+        synctex_key: Some(format!("artifacts/{}/x.synctex.gz", a.build_id)),
+        ..a.clone()
+    };
+    assert!(files.locate(&mismatched).is_err());
+
+    // A linked PDF, SyncTeX file or Artifact directory is never handed to the CLI.
+    let elsewhere = h.tmp.path().join("elsewhere");
+    std::fs::create_dir_all(&elsewhere).unwrap();
+    for f in ["main.pdf", "main.synctex.gz", "manifest.json"] {
+        std::fs::copy(dir.join(f), elsewhere.join(f)).unwrap();
+    }
+    for f in ["main.pdf", "main.synctex.gz"] {
+        std::fs::rename(dir.join(f), h.tmp.path().join("kept")).unwrap();
+        std::os::unix::fs::symlink(elsewhere.join(f), dir.join(f)).unwrap();
+        assert!(files.locate(&a).is_err(), "{f} linked");
+        std::fs::remove_file(dir.join(f)).unwrap();
+        std::fs::rename(h.tmp.path().join("kept"), dir.join(f)).unwrap();
+    }
+    let moved = h.tmp.path().join("moved");
+    std::fs::rename(&dir, &moved).unwrap();
+    std::os::unix::fs::symlink(&elsewhere, &dir).unwrap();
+    assert!(files.locate(&a).is_err(), "directory linked");
+    assert!(files.inputs(&a).is_err(), "directory linked");
+    std::fs::remove_file(&dir).unwrap();
+    std::fs::rename(&moved, &dir).unwrap();
+    assert!(files.locate(&a).is_ok());
+
+    // The SyncTeX file gone: no SyncTeX (`SYNC_UNAVAILABLE` upstream).
+    std::fs::remove_file(dir.join("main.synctex.gz")).unwrap();
+    assert_eq!(
+        files.locate(&a),
+        Err(AppErrorKind::NotFound { what: "synctex" })
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn synctex_names_and_snapshot_roots_come_from_the_artifact() {
+    let h = H::new();
+    let a = h.good("main.tex").await;
+    let files = h.artifacts.files();
+    let dir = h.artifact_dir(&a.build_id);
+    write_synctex(
+        &dir.join("main.synctex.gz"),
+        &[
+            b"SyncTeX Version:1",
+            b"Input:1:/s/src/./main.tex",
+            b"Input:2:/usr/local/texlive/2026/texmf-dist/tex/latex/base/article.cls",
+            b"Input:3:/s/src/./chapters/a.tex\r",
+            b"Input:4:/s/src/./main.tex",
+            b"Input:5",
+            b"Input:6:",
+            b"Input:7:/s/src/\xff.tex",
+            b"Input:8:/s/src/a:b.tex",
+            b"Output:pdf",
+        ],
+    );
+    assert_eq!(
+        files.inputs(&a).unwrap(),
+        [
+            "/s/src/./main.tex",
+            "/usr/local/texlive/2026/texmf-dist/tex/latex/base/article.cls",
+            "/s/src/./chapters/a.tex",
+            "/s/src/a:b.tex",
+        ],
+        "names in order, once, whole after the tag; invalid UTF-8 and empty names skipped"
+    );
+
+    let m = files.manifest(&a).unwrap();
+    let roots = files.snapshot_roots(&m).unwrap();
+    let src = h
+        .tmp
+        .path()
+        .join("cache/projects")
+        .join(h.project.as_str())
+        .join(&m.snapshot_root_key);
+    assert_eq!(roots[0], src);
+    assert!(roots.contains(&src.canonicalize().unwrap()));
+    // A manifest whose keys don't describe its own snapshot is refused.
+    for (main_key, root_key) in [
+        (m.main_key.clone(), "main/other/src".to_owned()),
+        (m.main_key.clone(), format!("main/{}/src/..", m.main_key)),
+        ("../x".to_owned(), "main/../x/src".to_owned()),
+    ] {
+        let bad = BuildManifest {
+            main_key,
+            snapshot_root_key: root_key.clone(),
+            ..m.clone()
+        };
+        assert!(files.snapshot_roots(&bad).is_err(), "{root_key}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_whole_pdf_is_read_through_its_key_with_its_length() {
+    let h = H::new();
+    let a = h.good("main.tex").await;
+    let files = h.artifacts.files();
+    assert_eq!(
+        files.read_whole_pdf(&a).unwrap().len() as u64,
+        a.byte_length
+    );
+    let longer = ArtifactRecord {
+        byte_length: a.byte_length + 1,
+        ..a.clone()
+    };
+    assert!(files.read_whole_pdf(&longer).is_err(), "changed on disk");
+    let huge = ArtifactRecord {
+        byte_length: MAX_PAGE_BOX_PDF + 1,
+        ..a.clone()
+    };
+    assert!(matches!(
+        files.read_whole_pdf(&huge),
+        Err(AppErrorKind::InvalidArgument { .. })
+    ));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn synctex_names_are_read_with_bounds() {
+    use std::io::Write as _;
+    let h = H::new();
+    let a = h.good("main.tex").await;
+    let files = h.artifacts.files();
+    let gz = h.artifact_dir(&a.build_id).join("main.synctex.gz");
+    // Names after `Content:` count (TeX opens files while typesetting); a
+    // line over the per-line cap is skipped, not buffered, and the next read.
+    let long = format!("Input:2:/s/src/{}.tex", "x".repeat(MAX_SYNCTEX_LINE));
+    write_synctex(
+        &gz,
+        &[
+            b"Input:1:/s/src/./main.tex",
+            b"Content:",
+            long.as_bytes(),
+            b"Input:3:/s/src/./chapters/a.tex",
+        ],
+    );
+    assert_eq!(
+        files.inputs(&a).unwrap(),
+        ["/s/src/./main.tex", "/s/src/./chapters/a.tex"]
+    );
+    // A small file that decompresses past the cap, with no line feed at all.
+    let mut z = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+    let chunk = vec![b'a'; 1024 * 1024];
+    for _ in 0..(MAX_SYNCTEX_BYTES / (1024 * 1024) + 1) {
+        z.write_all(&chunk).unwrap();
+    }
+    let bomb = z.finish().unwrap();
+    assert!(bomb.len() < 1024 * 1024, "{}", bomb.len());
+    std::fs::write(&gz, &bomb).unwrap();
+    let t = std::time::Instant::now();
+    assert!(
+        matches!(files.inputs(&a), Err(AppErrorKind::Io { .. })),
+        "past the decompression cap"
+    );
+    println!("PROBE gz bomb refused in {:?}", t.elapsed());
+    // Not gzip at all.
+    std::fs::write(&gz, b"\x1f\x8b\x08\x00not really gzip").unwrap();
+    assert!(files.inputs(&a).is_err());
+}
+
+/// A runner that records each invocation and answers with no result.
+#[derive(Default)]
+struct Recorder(Mutex<Vec<Vec<String>>>);
+impl application::synctex::SyncTexRunner for Recorder {
+    fn run(
+        &self,
+        spec: application::ports::ProcessSpec,
+    ) -> BoxFuture<'_, Result<application::synctex::SyncTexOutput, application::synctex::SyncError>>
+    {
+        self.0.lock().unwrap().push(
+            spec.args
+                .iter()
+                .map(|a| a.to_string_lossy().into_owned())
+                .collect(),
+        );
+        Box::pin(async { Ok(application::synctex::SyncTexOutput::default()) })
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn sync_service_caches_unreadable_names_refuses_past_the_end_and_gone_artifacts() {
+    use crate::synctex::{LopdfPageBoxes, SyncScope, SyncService};
+    use application::synctex::SyncError;
+    let h = H::new();
+    let a = h.good("main.tex").await;
+    let other = h.good("other.tex").await;
+    let runner = Arc::new(Recorder::default());
+    let sync = SyncService::new(
+        h.artifacts.clone(),
+        runner.clone(),
+        Arc::new(LopdfPageBoxes),
+    );
+    let root = h.root();
+    let scope = SyncScope {
+        project: &h.project,
+        root: &root,
+        tool: Some("/fake/synctex".into()),
+    };
+    let gz = h.artifact_dir(&a.build_id).join("main.synctex.gz");
+    std::fs::write(&gz, b"\x1f\x8b\x08\x00broken").unwrap();
+    let input_of = |call: &Vec<String>| call[2].clone();
+    assert_eq!(sync.forward(&scope, &a.id, "main.tex", 1).await, Ok(vec![]));
+    let first = input_of(&runner.0.lock().unwrap()[0]);
+    assert!(
+        first.ends_with("/src/main.tex") && !first.contains("/./"),
+        "{first}"
+    );
+    // Now readable, but the failure was kept: not decompressed again.
+    write_synctex(&gz, &[b"Input:1:/elsewhere/./main.tex"]);
+    sync.forward(&scope, &a.id, "main.tex", 1).await.unwrap();
+    assert_eq!(input_of(&runner.0.lock().unwrap()[1]), first);
+    // `main.tex` has 2 lines (a final line feed): line 3 is past its end,
+    // answered with nothing and no CLI run.
+    assert_eq!(sync.forward(&scope, &a.id, "main.tex", 2).await, Ok(vec![]));
+    assert_eq!(runner.0.lock().unwrap().len(), 3);
+    assert_eq!(sync.forward(&scope, &a.id, "main.tex", 3).await, Ok(vec![]));
+    assert_eq!(runner.0.lock().unwrap().len(), 3, "the CLI did not run");
+    // Inverse never reads the names.
+    sync.inverse(&scope, &a.id, 1, 10.0, 10.0).await.unwrap();
+    assert_eq!(runner.0.lock().unwrap().last().unwrap()[0], "edit");
+
+    // An Artifact whose files vanished is unknown, whatever is asked.
+    let dir = h.artifact_dir(&other.build_id);
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(
+        sync.forward(&scope, &other.id, "other.tex", 1).await,
+        Err(SyncError::UnknownArtifact)
+    );
+    assert_eq!(
+        sync.inverse(&scope, &other.id, 1, 1.0, 1.0).await,
+        Err(SyncError::UnknownArtifact)
+    );
+    assert!(matches!(
+        sync.page_boxes(&h.project, &other.id).await,
+        Err(SyncError::UnknownArtifact)
+    ));
+}

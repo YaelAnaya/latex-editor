@@ -28,6 +28,7 @@ import type { FsPathInput } from "./generated/FsPathInput";
 import type { FsRenameInput } from "./generated/FsRenameInput";
 import type { LspConnection } from "./generated/LspConnection";
 import type { LspStatus } from "./generated/LspStatus";
+import type { PageBoxes } from "./generated/PageBoxes";
 import type { ProjectSetTrust } from "./generated/ProjectSetTrust";
 import type { ProjectSettings } from "./generated/ProjectSettings";
 import type { ProjectSummary } from "./generated/ProjectSummary";
@@ -40,6 +41,10 @@ import type { SessionState } from "./generated/SessionState";
 import type { SetMainDocumentInput } from "./generated/SetMainDocumentInput";
 import type { Settings } from "./generated/Settings";
 import type { SettingsPatch } from "./generated/SettingsPatch";
+import type { SyncBox } from "./generated/SyncBox";
+import type { SyncForwardInput } from "./generated/SyncForwardInput";
+import type { SyncInverseInput } from "./generated/SyncInverseInput";
+import type { SyncLocation } from "./generated/SyncLocation";
 import type { ToolchainReport } from "./generated/ToolchainReport";
 import type { ToolchainSetPath } from "./generated/ToolchainSetPath";
 import type { WorkspaceState } from "./generated/WorkspaceState";
@@ -93,6 +98,12 @@ export interface CommandMap {
   artifact_read_pdf: { args: { input: ArtifactReadInput }; result: ArrayBuffer };
   artifact_ack: { args: { input: ArtifactAck }; result: ArtifactStatus };
   build_logs: { args: { input: BuildLogsInput; onChunk: ChannelRef }; result: null };
+  /** M5-03: line boxes in SyncTeX space (points from the MediaBox's top-left, y down), best first. */
+  sync_forward: { args: { input: SyncForwardInput }; result: SyncBox[] };
+  /** M5-03: Project lines at a point of a page (SyncTeX space), best first. */
+  sync_inverse: { args: { input: SyncInverseInput }; result: SyncLocation[] };
+  /** M5-03: MediaBox, CropBox and /Rotate per page (PDF.js does not expose the MediaBox). */
+  artifact_page_boxes: { args: { input: ArtifactGetInput }; result: PageBoxes[] };
 }
 
 export type Command = keyof CommandMap;
@@ -146,4 +157,7 @@ export const COMMANDS = {
   artifact_read_pdf: true,
   artifact_ack: true,
   build_logs: true,
+  sync_forward: true,
+  sync_inverse: true,
+  artifact_page_boxes: true,
 } satisfies Record<Command, true>;

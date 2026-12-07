@@ -22,7 +22,7 @@ pub use crate::buildlog::{BuildLog, BuildLogs, KEEP_LOGS, LogChunk};
 
 /// A regular file the user can execute (what the gate's detection found ready
 /// may have gone since).
-fn executable(p: &Path) -> bool {
+pub(crate) fn executable(p: &Path) -> bool {
     let Ok(meta) = std::fs::metadata(p) else {
         return false;
     };

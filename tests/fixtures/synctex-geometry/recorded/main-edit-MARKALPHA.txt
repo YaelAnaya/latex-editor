@@ -1,0 +1,9 @@
+This is SyncTeX command line utility, version 1.5
+SyncTeX result begin
+Output:/var/folders/ql/rq5lk03j1kd57q492r6z8d_r0000gn/T/.tmpwpERRQ/cache/projects/0d6b8f4e-2c1a-4f3b-9e5d-7a8b9c0d1e2f/artifacts/efcac8a1-c05b-41a3-852a-5b2782da26a4/main.pdf
+Input:/private/var/folders/ql/rq5lk03j1kd57q492r6z8d_r0000gn/T/.tmpwpERRQ/cache/projects/0d6b8f4e-2c1a-4f3b-9e5d-7a8b9c0d1e2f/main/main-f67098301b6788c19af2853a/src/./main.tex
+Line:8
+Column:-1
+Offset:0
+Context:
+SyncTeX result end

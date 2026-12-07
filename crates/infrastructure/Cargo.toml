@@ -21,6 +21,8 @@ uuid.workspace = true
 encoding_rs.workspace = true
 notify.workspace = true
 url.workspace = true
+lopdf.workspace = true
+flate2.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true

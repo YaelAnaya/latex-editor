@@ -12,6 +12,7 @@ pub mod files;
 pub mod lsp;
 pub mod session;
 pub mod settings;
+pub mod sync;
 pub mod system;
 pub mod toolchain;
 pub mod trust;
@@ -64,6 +65,9 @@ pub const COMMANDS: &[&str] = &[
     "artifact_read_pdf",
     "artifact_ack",
     "build_logs",
+    "sync_forward",
+    "sync_inverse",
+    "artifact_page_boxes",
 ];
 
 #[cfg(test)]

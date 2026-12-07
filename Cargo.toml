@@ -28,6 +28,10 @@ uuid = { version = "1.29.3", features = ["v4"] }
 encoding_rs = "0.8.44"
 notify = "8.2.2"
 url = "2.5.9"
+# PDF page boxes for SyncTeX (M5-03). 0.47.0: 0.48.0 was published on 2026-12-04, under the two-week release age.
+lopdf = { version = "=0.47.0", default-features = false }
+# The SyncTeX file's `Input:` names (M5-03); already in the tree through lopdf.
+flate2 = "1.1.11"
 ts-rs = { version = "12.0.1", default-features = false, features = ["serde-compat"] }
 
 [workspace.lints.rust]

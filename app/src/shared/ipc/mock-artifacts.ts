@@ -50,7 +50,15 @@ const probe = () => {
   return { reads: g.__LATEX_EDITOR_MOCK_READS__, acks: g.__LATEX_EDITOR_MOCK_ACKS__ };
 };
 
-type MockArtifact = Artifact & { projectId: string; bytes: Uint8Array<ArrayBuffer> };
+/**
+ * A mock Artifact with what the backend keeps beside its row: its bytes and
+ * its manifest (the text of every Project file when it was built, M5-03).
+ */
+export type MockArtifact = Artifact & {
+  projectId: string;
+  bytes: Uint8Array<ArrayBuffer>;
+  manifest: ReadonlyMap<string, string>;
+};
 
 export interface MockArtifactHost {
   /** The open Project, if any. */
@@ -59,6 +67,8 @@ export interface MockArtifactHost {
   emit(event: string, env: EventEnvelope<unknown>): void;
   /** The text of a Project file. */
   text(path: string): string | undefined;
+  /** Every Project file with its text (what a Build compiles). */
+  files(): Iterable<[string, string]>;
   /** The Project's active Main Document. */
   mainDocument(projectId: string): string | null;
   /** The viewer rejected the candidate of `buildId`: the Build reads as failed. */
@@ -75,7 +85,7 @@ export function createMockArtifacts(host: MockArtifactHost) {
   const sequences = new Map<string, { generation: number; next: number }>();
   let counter = 0;
   const key = (projectId: string, main: string) => `${projectId}\n${main}`;
-  const dto = ({ projectId: _p, bytes: _b, ...a }: MockArtifact): Artifact => ({ ...a });
+  const dto = ({ projectId: _p, bytes: _b, manifest: _m, ...a }: MockArtifact): Artifact => ({ ...a });
 
   const emit = (event: string, a: MockArtifact) => {
     const projectId = host.open();
@@ -173,6 +183,7 @@ export function createMockArtifacts(host: MockArtifactHost) {
         builtAt: "2026-12-06T10:00:00Z",
         projectId,
         bytes,
+        manifest: new Map(host.files()),
       };
       const k = key(projectId, main);
       const old = candidates.get(k);
@@ -183,5 +194,10 @@ export function createMockArtifacts(host: MockArtifactHost) {
     },
     /** The Workspace of `projectId` closed or another Project opened. */
     closed: discard,
+    /** An Artifact of `projectId` (candidate or Last Good), for the SyncTeX mock. */
+    find(projectId: string, artifactId: string): MockArtifact | undefined {
+      const a = all.get(artifactId);
+      return a?.projectId === projectId ? a : undefined;
+    },
   };
 }
